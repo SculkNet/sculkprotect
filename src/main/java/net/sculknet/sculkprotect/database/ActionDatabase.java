@@ -27,9 +27,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -70,9 +73,12 @@ public final class ActionDatabase implements AutoCloseable {
     private final BooleanSupplier saveAllowed;
     private final BooleanSupplier logSql;
     private final Predicate<String> registeredType;
-    private final ExecutorService executor;
+    private final ExecutorService writerExecutor;
+    private final ExecutorService readerExecutor;
+    private final ThreadLocal<Connection> persistentConnection = new ThreadLocal<>();
+    private final Set<Connection> openConnections = ConcurrentHashMap.newKeySet();
     private final Map<Lookup, Map<Object, Integer>> cache = new EnumMap<>(Lookup.class);
-    private final Set<CompletableFuture<?>> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
     private volatile String databaseType;
 
@@ -90,13 +96,19 @@ public final class ActionDatabase implements AutoCloseable {
         this.saveAllowed = saveAllowed;
         this.logSql = logSql;
         this.registeredType = registeredType;
-        executor = Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, "SculkProtect Database");
+        writerExecutor = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "SculkProtect DB Writer");
+            thread.setDaemon(true);
+            return thread;
+        });
+        AtomicInteger readerNumber = new AtomicInteger(1);
+        readerExecutor = Executors.newFixedThreadPool(2, task -> {
+            Thread thread = new Thread(task, "SculkProtect DB Reader-" + readerNumber.getAndIncrement());
             thread.setDaemon(true);
             return thread;
         });
         for (Lookup lookup : Lookup.values()) {
-            cache.put(lookup, new HashMap<>());
+            cache.put(lookup, new ConcurrentHashMap<>());
         }
     }
 
@@ -104,7 +116,7 @@ public final class ActionDatabase implements AutoCloseable {
         if (sqlite) {
             migrateLegacyDatabase();
         }
-        try (Connection connection = openConnection()) {
+        try (Connection connection = openConnection(false)) {
             Schema.open(connection, updateSchema, LOGGER);
             databaseType = connection.getMetaData().getDatabaseProductName();
         }
@@ -148,14 +160,14 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<Void> registerType(String identifier) {
-        return submit(tx -> {
+        return submitWrite(tx -> {
             tx.store(Lookup.ACTION, identifier);
             return null;
         });
     }
 
     public CompletableFuture<Void> warmUp(Collection<ResourceLocation> identifiers) {
-        return submit(tx -> {
+        return submitWrite(tx -> {
             for (Lookup lookup : Lookup.values()) {
                 tx.load(lookup);
             }
@@ -168,7 +180,7 @@ public final class ActionDatabase implements AutoCloseable {
 
     public CompletableFuture<Void> insertBatch(List<ActionRecord> records) {
         List<ActionRecord> batch = List.copyOf(records);
-        return submit(tx -> {
+        return submitWrite(tx -> {
             String sql = """
                     INSERT INTO actions(action_id, time, x, y, z, world_id, object_id, old_object_id,
                                         block_state, old_block_state, source, player_id, extra_data, rolled_back)
@@ -197,7 +209,7 @@ public final class ActionDatabase implements AutoCloseable {
         if (pageSize < 1) {
             throw new IllegalArgumentException("pageSize must be positive");
         }
-        return submit(tx -> {
+        return submitRead(tx -> {
             Where where = tx.filter(params);
             long count = tx.count(where);
             int total = (int) Math.min(Integer.MAX_VALUE, count == 0 ? 0 : (count - 1) / pageSize + 1);
@@ -217,15 +229,15 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<Long> count(SearchParams params) {
-        return submit(tx -> tx.count(tx.filter(params)));
+        return submitRead(tx -> tx.count(tx.filter(params)));
     }
 
     public CompletableFuture<List<ActionRecord>> selectReversal(SearchParams params, boolean restore) {
-        return submit(tx -> tx.selectReversal(params, restore));
+        return submitRead(tx -> tx.selectReversal(params, restore));
     }
 
     public CompletableFuture<List<ActionRecord>> flagReversal(SearchParams params, boolean restore) {
-        return submit(tx -> {
+        return submitWrite(tx -> {
             List<ActionRecord> actions = tx.selectReversal(params, restore);
             tx.setRolledBack(actions.stream().map(ActionRecord::id).toList(), !restore);
             return actions.stream().map(action -> action.withRolledBack(!restore)).toList();
@@ -234,14 +246,14 @@ public final class ActionDatabase implements AutoCloseable {
 
     public CompletableFuture<Void> setRolledBack(Collection<Integer> ids, boolean rolledBack) {
         List<Integer> copy = List.copyOf(ids);
-        return submit(tx -> {
+        return submitWrite(tx -> {
             tx.setRolledBack(copy, rolledBack);
             return null;
         });
     }
 
     public CompletableFuture<Integer> purge(SearchParams params) {
-        return submit(tx -> {
+        return submitWrite(tx -> {
             Where where = tx.filter(params);
             return tx.update("DELETE FROM actions WHERE id IN (SELECT a.id FROM actions a" + where.sql() + ")",
                     where.arguments.toArray());
@@ -249,7 +261,7 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<Void> playerJoined(GameProfile profile) {
-        return submit(tx -> {
+        return submitWrite(tx -> {
             tx.player(profile, true);
             return null;
         });
@@ -257,7 +269,7 @@ public final class ActionDatabase implements AutoCloseable {
 
     public CompletableFuture<List<PlayerRecord>> players(Set<UUID> profiles) {
         Set<UUID> uuids = Set.copyOf(profiles);
-        return submit(tx -> {
+        return submitRead(tx -> {
             Where where = new Where();
             if (!uuids.isEmpty()) {
                 where.add("player_id IN (" + placeholders(uuids.size()) + ")",
@@ -276,7 +288,7 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<Set<String>> knownSources() {
-        return submit(tx -> {
+        return submitRead(tx -> {
             tx.load(Lookup.SOURCE);
             return tx.staged.get(Lookup.SOURCE).keySet().stream().map(String.class::cast)
                     .collect(java.util.stream.Collectors.toUnmodifiableSet());
@@ -284,7 +296,7 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<List<GameProfile>> playersNamed(String name) {
-        return submit(tx -> tx.query("SELECT player_id, player_name FROM players WHERE LOWER(player_name) = LOWER(?)",
+        return submitRead(tx -> tx.query("SELECT player_id, player_name FROM players WHERE LOWER(player_name) = LOWER(?)",
                 rows -> {
                     List<GameProfile> matches = new ArrayList<>();
                     while (rows.next()) {
@@ -297,18 +309,35 @@ public final class ActionDatabase implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        executor.shutdownNow();
+        writerExecutor.shutdownNow();
+        readerExecutor.shutdownNow();
         for (CompletableFuture<?> request : pending) {
             request.cancel(false);
         }
+        try {
+            writerExecutor.awaitTermination(2, TimeUnit.SECONDS);
+            readerExecutor.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        for (Connection connection : List.copyOf(openConnections)) {
+            closeQuietly(connection);
+        }
+        openConnections.clear();
     }
 
-    private Connection openConnection() throws SQLException {
+    private Connection openConnection(boolean readOnly) throws SQLException {
         Connection connection = source.getConnection();
         if (sqlite) {
             try (Statement statement = connection.createStatement()) {
                 statement.execute("PRAGMA foreign_keys = ON");
-                statement.execute("PRAGMA busy_timeout = 1000");
+                statement.execute("PRAGMA busy_timeout = 5000");
+                statement.execute("PRAGMA synchronous = NORMAL");
+                statement.execute("PRAGMA cache_size = -16000");
+                statement.execute("PRAGMA temp_store = MEMORY");
+                if (readOnly) {
+                    statement.execute("PRAGMA query_only = ON");
+                }
             } catch (SQLException error) {
                 connection.close();
                 throw error;
@@ -317,15 +346,60 @@ public final class ActionDatabase implements AutoCloseable {
         return connection;
     }
 
-    private <T> CompletableFuture<T> submit(TransactionWork<T> work) {
+    private Connection borrowConnection(boolean readOnly) throws SQLException {
+        if (!sqlite) {
+            return openConnection(readOnly);
+        }
+        Connection existing = persistentConnection.get();
+        if (existing != null && !existing.isClosed()) {
+            return existing;
+        }
+        if (existing != null) {
+            openConnections.remove(existing);
+            persistentConnection.remove();
+        }
+        Connection created = openConnection(readOnly);
+        persistentConnection.set(created);
+        openConnections.add(created);
+        return created;
+    }
+
+    private void discardPersistentConnection(Connection connection) {
+        if (!sqlite || connection == null) {
+            return;
+        }
+        if (persistentConnection.get() == connection) {
+            persistentConnection.remove();
+        }
+        openConnections.remove(connection);
+        closeQuietly(connection);
+    }
+
+    private void closeQuietly(Connection connection) {
+        try {
+            connection.close();
+        } catch (SQLException error) {
+            LOGGER.warn("Could not close the SculkProtect database connection", error);
+        }
+    }
+
+    private <T> CompletableFuture<T> submitWrite(TransactionWork<T> work) {
+        return submit(writerExecutor, false, work);
+    }
+
+    private <T> CompletableFuture<T> submitRead(TransactionWork<T> work) {
+        return submit(readerExecutor, true, work);
+    }
+
+    private <T> CompletableFuture<T> submit(ExecutorService targetExecutor, boolean readOnly, TransactionWork<T> work) {
         CompletableFuture<T> result = new CompletableFuture<>();
         pending.add(result);
         result.whenComplete((value, error) -> pending.remove(result));
         try {
-            executor.execute(() -> {
+            targetExecutor.execute(() -> {
                 try {
                     if (!result.isDone()) {
-                        result.complete(run(work));
+                        result.complete(run(work, readOnly));
                     }
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
@@ -340,44 +414,48 @@ public final class ActionDatabase implements AutoCloseable {
         return result;
     }
 
-    private <T> T run(TransactionWork<T> work) throws SQLException, InterruptedException {
+    private <T> T run(TransactionWork<T> work, boolean readOnly) throws SQLException, InterruptedException {
         for (int attempt = 1; ; attempt++) {
-            while (!closed && !saveAllowed.getAsBoolean()) {
-                Thread.sleep(1000);
+            if (!readOnly) {
+                while (!closed && !saveAllowed.getAsBoolean()) {
+                    Thread.sleep(1000);
+                }
             }
             if (closed) {
                 throw new InterruptedException("Database is closed");
             }
             Connection connection = null;
             try {
-                connection = openConnection();
-                connection.setAutoCommit(false);
+                connection = borrowConnection(readOnly);
+                boolean transactional = !readOnly || !sqlite;
+                connection.setAutoCommit(!transactional);
                 Transaction tx = new Transaction(connection);
                 T result;
                 try {
                     result = work.run(tx);
-                    connection.commit();
+                    if (transactional) {
+                        connection.commit();
+                    }
                 } catch (SQLException | RuntimeException error) {
-                    try {
-                        connection.rollback();
-                    } catch (SQLException rollbackError) {
-                        error.addSuppressed(rollbackError);
+                    if (transactional) {
+                        try {
+                            connection.rollback();
+                        } catch (SQLException rollbackError) {
+                            error.addSuppressed(rollbackError);
+                        }
                     }
                     throw error;
                 }
                 tx.staged.forEach((key, rows) -> cache.get(key).putAll(rows));
                 return result;
             } catch (SQLException error) {
+                discardPersistentConnection(connection);
                 if (attempt >= 10 || closed) {
                     throw error;
                 }
             } finally {
-                if (connection != null) {
-                    try {
-                        connection.close();
-                    } catch (SQLException error) {
-                        LOGGER.warn("Could not close the SculkProtect database connection", error);
-                    }
+                if (!sqlite && connection != null) {
+                    closeQuietly(connection);
                 }
             }
             Thread.sleep(Math.min(300_000, 1000L << (attempt - 1)));
