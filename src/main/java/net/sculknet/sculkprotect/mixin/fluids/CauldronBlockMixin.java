@@ -15,12 +15,12 @@ import org.spongepowered.asm.mixin.Mixin;
 abstract class CauldronBlockMixin {
     @WrapMethod(method = "receiveStalactiteDrip")
     private void sculkprotect$captureDrip(BlockState state, Level level, BlockPos pos, Fluid fluid, Operation<Void> original) {
-        new HookContext("drip", null).capture(() -> { original.call(state, level, pos, fluid); return null; });
+        new HookContext("drip", null).capture(() -> original.call(state, level, pos, fluid));
     }
 
     @WrapMethod(method = "handlePrecipitation")
     private void sculkprotect$capturePrecipitation(BlockState state, Level level, BlockPos pos,
             Biome.Precipitation precipitation, Operation<Void> original) {
-        new HookContext("snow", null).capture(() -> { original.call(state, level, pos, precipitation); return null; });
+        new HookContext("snow", null).capture(() -> original.call(state, level, pos, precipitation));
     }
 }

@@ -12,6 +12,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 abstract class CarvedPumpkinBlockMixin {
     @WrapMethod(method = "clearPatternBlocks")
     private static void sculkprotect$capturePattern(Level level, BlockPattern.BlockPatternMatch pattern, Operation<Void> original) {
-        new HookContext("statue", null).capture( () -> { original.call(level, pattern); return null; });
+        new HookContext("statue", null).capture(() -> original.call(level, pattern));
     }
 }

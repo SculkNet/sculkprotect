@@ -93,7 +93,11 @@ public final class SculkProtectNetwork {
     private void handshake(ServerPlayer player, FriendlyByteBuf buf) {
         if (!allowed(player, "sculkprotect.networking", 3)) return;
         CompoundTag info;
-        try { info = buf.readNbt(); } catch (RuntimeException error) { return; }
+        try {
+            info = buf.readNbt();
+        } catch (RuntimeException error) {
+            return;
+        }
         if (info == null) {
             player.sendSystemMessage(messages.text(player.createCommandSourceStack(), "text.sculkprotect.network.no_mod_info"));
             return;
@@ -115,7 +119,10 @@ public final class SculkProtectNetwork {
     }
 
     private void inspect(ServerPlayer player, FriendlyByteBuf buf) {
-        if (!allowed(player, "sculkprotect.commands.inspect", 3)) { response(player, INSPECT, NO_PERMISSION); return; }
+        if (!allowed(player, "sculkprotect.commands.inspect", 3)) {
+            response(player, INSPECT, NO_PERMISSION);
+            return;
+        }
         try {
             BlockPos pos = buf.readBlockPos();
             int pages = buf.readInt();
@@ -128,7 +135,10 @@ public final class SculkProtectNetwork {
     }
 
     private void search(ServerPlayer player, FriendlyByteBuf buf) {
-        if (!allowed(player, "sculkprotect.commands.search", 3)) { response(player, SEARCH, NO_PERMISSION); return; }
+        if (!allowed(player, "sculkprotect.commands.search", 3)) {
+            response(player, SEARCH, NO_PERMISSION);
+            return;
+        }
         try {
             SearchParams params = queries.parse(player.createCommandSourceStack(), buf.readUtf());
             int pages = buf.readInt();
@@ -141,10 +151,17 @@ public final class SculkProtectNetwork {
     private void runPages(ServerPlayer player, ResourceLocation channel, SearchParams params, int pages, boolean packetOnly) {
         int count = Math.max(0, pages);
         if (packetOnly) commands.cache(player.createCommandSourceStack(), params);
-        if (count == 0) { response(player, channel, COMPLETE); return; }
+        if (count == 0) {
+            response(player, channel, COMPLETE);
+            return;
+        }
         runtime.database().search(params, 1, runtime.config().values().search().pageSize()).whenComplete((first, failure) ->
                 player.getServer().execute(() -> {
-                    if (failure != null) { LOGGER.warn("Network search failed", failure); response(player, channel, ERROR); return; }
+                    if (failure != null) {
+                        LOGGER.warn("Network search failed", failure);
+                        response(player, channel, ERROR);
+                        return;
+                    }
                     int end = Math.min(count, first.totalPages());
                     sendPage(player, first, packetOnly);
                     sendRemaining(player, channel, params, 2, end, packetOnly);
@@ -152,10 +169,17 @@ public final class SculkProtectNetwork {
     }
 
     private void sendRemaining(ServerPlayer player, ResourceLocation channel, SearchParams params, int page, int end, boolean packetOnly) {
-        if (page > end) { response(player, channel, COMPLETE); return; }
+        if (page > end) {
+            response(player, channel, COMPLETE);
+            return;
+        }
         runtime.database().search(params, page, runtime.config().values().search().pageSize()).whenComplete((result, failure) ->
                 player.getServer().execute(() -> {
-                    if (failure != null) { LOGGER.warn("Network search page failed", failure); response(player, channel, ERROR); return; }
+                    if (failure != null) {
+                        LOGGER.warn("Network search page failed", failure);
+                        response(player, channel, ERROR);
+                        return;
+                    }
                     sendPage(player, result, packetOnly);
                     sendRemaining(player, channel, params, page + 1, end, packetOnly);
                 }));
@@ -175,7 +199,10 @@ public final class SculkProtectNetwork {
     }
 
     private void reverse(ServerPlayer player, FriendlyByteBuf buf) {
-        if (!allowed(player, "sculkprotect.commands.rollback", 3)) { response(player, ROLLBACK, NO_PERMISSION); return; }
+        if (!allowed(player, "sculkprotect.commands.rollback", 3)) {
+            response(player, ROLLBACK, NO_PERMISSION);
+            return;
+        }
         try {
             boolean restore = buf.readBoolean();
             var source = player.createCommandSourceStack();
@@ -191,14 +218,24 @@ public final class SculkProtectNetwork {
     }
 
     private void purge(ServerPlayer player, FriendlyByteBuf buf) {
-        if (!allowed(player, "sculkprotect.commands.purge", runtime.config().values().search().purgePermissionLevel())) { response(player, PURGE, NO_PERMISSION); return; }
+        if (!allowed(player, "sculkprotect.commands.purge", runtime.config().values().search().purgePermissionLevel())) {
+            response(player, PURGE, NO_PERMISSION);
+            return;
+        }
         try {
             SearchParams params = queries.parse(player.createCommandSourceStack(), buf.readUtf());
-            if (!queries.hasFilters(params)) { response(player, PURGE, ERROR); return; }
+            if (!queries.hasFilters(params)) {
+                response(player, PURGE, ERROR);
+                return;
+            }
             response(player, PURGE, EXECUTING);
             runtime.database().purge(params).whenComplete((count, error) -> player.getServer().execute(() -> {
-                if (error != null) { LOGGER.warn("Network purge failed", error); response(player, PURGE, ERROR); }
-                else response(player, PURGE, COMPLETE);
+                if (error != null) {
+                    LOGGER.warn("Network purge failed", error);
+                    response(player, PURGE, ERROR);
+                } else {
+                    response(player, PURGE, COMPLETE);
+                }
             }));
         } catch (Exception error) { response(player, PURGE, ERROR); }
     }

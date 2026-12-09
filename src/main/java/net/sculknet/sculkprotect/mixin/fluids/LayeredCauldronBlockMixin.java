@@ -24,20 +24,20 @@ abstract class LayeredCauldronBlockMixin {
 
     @WrapMethod(method = "receiveStalactiteDrip")
     private void sculkprotect$captureDrip(BlockState state, Level level, BlockPos pos, Fluid fluid, Operation<Void> original) {
-        new HookContext("drip", null).capture(() -> { original.call(state, level, pos, fluid); return null; });
+        new HookContext("drip", null).capture(() -> original.call(state, level, pos, fluid));
     }
 
     @WrapMethod(method = "handlePrecipitation")
     private void sculkprotect$capturePrecipitation(BlockState state, Level level, BlockPos pos,
             Biome.Precipitation precipitation, Operation<Void> original) {
-        new HookContext("snow", null).capture(() -> { original.call(state, level, pos, precipitation); return null; });
+        new HookContext("snow", null).capture(() -> original.call(state, level, pos, precipitation));
     }
 
     @WrapMethod(method = "lowerFillLevel")
     private static void sculkprotect$captureDrain(BlockState state, Level level, BlockPos pos, Operation<Void> original) {
         ServerPlayer player = sculkprotect$drainPlayer;
         sculkprotect$drainPlayer = null;
-        new HookContext("drain", Capture.profile(player)).capture(() -> { original.call(state, level, pos); return null; });
+        new HookContext("drain", Capture.profile(player)).capture(() -> original.call(state, level, pos));
     }
 
     @WrapOperation(method = "entityInside", at = @At(value = "INVOKE", target =

@@ -17,6 +17,6 @@ abstract class WaterlilyBlockMixin {
     public void sculkprotect$captureBreak(BlockState state, Level level, BlockPos pos, Entity entity, Operation<Void> original) {
         Entity actor = entity.getPassengers().isEmpty() ? null : entity.getPassengers().get(0);
         BlockCapture.observe(level, pos, "vehicle", actor instanceof Player ? actor : null,
-                () -> { original.call(state, level, pos, entity); return null; });
+                () -> original.call(state, level, pos, entity));
     }
 }

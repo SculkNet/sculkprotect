@@ -24,10 +24,7 @@ abstract class FenceGateBlockMixin {
     private void sculkprotect$captureRedstone(BlockState state, Level level, BlockPos pos,
             net.minecraft.world.level.block.Block block, BlockPos fromPos, boolean moving,
             Operation<Void> original) {
-        new HookContext("redstone", null).capture(() -> {
-            original.call(state, level, pos, block, fromPos, moving);
-            return null;
-        });
+        new HookContext("redstone", null).capture(() -> original.call(state, level, pos, block, fromPos, moving));
     }
 
 }

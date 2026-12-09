@@ -25,7 +25,7 @@ abstract class ButtonBlockMixin {
             Operation<Void> original) {
         HookContext attribution = HookContext.current();
         if (attribution == null) original.call(state, level, pos);
-        else attribution.capture(() -> { original.call(state, level, pos); return null; });
+        else attribution.capture(() -> original.call(state, level, pos));
     }
 
 }

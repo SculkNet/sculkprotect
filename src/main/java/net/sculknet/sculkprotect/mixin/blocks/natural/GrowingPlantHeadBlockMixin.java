@@ -14,6 +14,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 abstract class GrowingPlantHeadBlockMixin {
     @WrapMethod(method = "performBonemeal")
     private void sculkprotect$captureGrowth(ServerLevel level, RandomSource random, BlockPos pos, BlockState state, Operation<Void> original) {
-        new HookContext("grow", null).capture(() -> { original.call(level, random, pos, state); return null; });
+        new HookContext("grow", null).capture(() -> original.call(level, random, pos, state));
     }
 }

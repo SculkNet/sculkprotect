@@ -20,10 +20,7 @@ abstract class PortalShapeMixin {
     @WrapMethod(method = "method_30488")
     private void sculkprotect$capturePortal(BlockState state, BlockPos pos, Operation<Void> original) {
         if (level instanceof Level world) {
-            BlockCapture.observe(world, pos, new HookContext("portal", null), () -> {
-                original.call(state, pos);
-                return null;
-            });
+            BlockCapture.observe(world, pos, new HookContext("portal", null), () -> original.call(state, pos));
         } else original.call(state, pos);
     }
 }

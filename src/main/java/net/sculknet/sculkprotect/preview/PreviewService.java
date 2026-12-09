@@ -124,7 +124,10 @@ public final class PreviewService {
         final List<Entity> spawned = new ArrayList<>();
         final List<Entity> hidden = new ArrayList<>();
         final Map<BlockKey, List<ItemEffect>> items = new HashMap<>();
-        Preview(SearchParams params, boolean restore) { this.params = params; this.restore = restore; }
+        Preview(SearchParams params, boolean restore) {
+            this.params = params;
+            this.restore = restore;
+        }
     }
     private record BlockKey(net.minecraft.resources.ResourceLocation dimension, BlockPos position) { }
     private record ItemEffect(ItemStack stack, boolean add) { }
@@ -132,7 +135,10 @@ public final class PreviewService {
     private final class Sink implements ActionType.PreviewSink {
         private final ServerPlayer player;
         private final Preview preview;
-        Sink(ServerPlayer player, Preview preview) { this.player = player; this.preview = preview; }
+        Sink(ServerPlayer player, Preview preview) {
+            this.player = player;
+            this.preview = preview;
+        }
         @Override public void block(ServerLevel world, BlockPos position, net.minecraft.world.level.block.state.BlockState state) {
             if (world == player.level()) {
                 BlockPos pos = position.immutable();

@@ -15,6 +15,6 @@ abstract class FrostWalkerEnchantmentMixin {
     private static void sculkprotect$captureFrost(LivingEntity entity, Level level, BlockPos pos, int levelValue,
                                            Operation<Void> original) {
         new HookContext("frost_walker", net.sculknet.sculkprotect.hook.Capture.profile(entity))
-                .capture(() -> { original.call(entity, level, pos, levelValue); return null; });
+                .capture(() -> original.call(entity, level, pos, levelValue));
     }
 }

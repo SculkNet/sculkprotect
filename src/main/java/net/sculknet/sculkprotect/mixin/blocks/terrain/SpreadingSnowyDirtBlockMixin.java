@@ -14,6 +14,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 abstract class SpreadingSnowyDirtBlockMixin {
     @WrapMethod(method = "randomTick")
     private void sculkprotect$captureTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, Operation<Void> original) {
-        BlockCapture.observe(level, pos, "trample", null, () -> { original.call(state, level, pos, random); return null; });
+        BlockCapture.observe(level, pos, "trample", null, () -> original.call(state, level, pos, random));
     }
 }

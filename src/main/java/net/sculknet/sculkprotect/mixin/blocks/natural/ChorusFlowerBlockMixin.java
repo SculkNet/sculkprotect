@@ -15,9 +15,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 abstract class ChorusFlowerBlockMixin {
     @WrapMethod(method = "onProjectileHit")
     private void sculkprotect$captureProjectile(Level level, BlockState state, BlockHitResult hit, Projectile projectile, Operation<Void> original) {
-        new HookContext("projectile", Capture.profile(projectile.getOwner())).capture(() -> {
-            original.call(level, state, hit, projectile);
-            return null;
-        });
+        new HookContext("projectile", Capture.profile(projectile.getOwner())).capture(() -> original.call(level, state, hit, projectile));
     }
 }
