@@ -1,0 +1,25 @@
+mod:
+  id: sculkprotect
+  name: SculkProtect
+  group: net.sculknet
+  version: 0.1.0
+  description: Records world events for server administration.
+  authors: SculkNet
+  license: RSL-1.0
+  environment: server
+  homepage: https://github.com/SculkNet/sculkprotect
+  issues: https://github.com/SculkNet/sculkprotect/issues
+  sources: https://github.com/SculkNet/sculkprotect
+publish:
+  release_type: alpha
+  modrinth: ""
+  curseforge: ""
+loomx.loom_version: "1.14.10"
+"1.20.1":
+  deps.resource_pack_format: 15
+  mod.mc_releases: ["1.20.1"]
+  mod.fabric_mc_range: "1.20.1"
+fabric:deps:
+  fabric_loader: "0.18.4"
+  "1.20.1":
+    fabric_api: "0.92.6+1.20.1"

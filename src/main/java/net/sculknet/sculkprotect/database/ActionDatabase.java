@@ -1,0 +1,623 @@
+package net.sculknet.sculkprotect.database;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import javax.sql.DataSource;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.SearchParams;
+import net.sculknet.sculkprotect.api.SearchResult;
+import org.slf4j.Logger;
+
+public final class ActionDatabase implements AutoCloseable {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+            .withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter STORED_TIME = new DateTimeFormatterBuilder()
+            .appendPattern("uuuu-MM-dd HH:mm:ss")
+            .optionalStart().appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true).optionalEnd()
+            .toFormatter(Locale.ROOT);
+    private static final String SELECT_ACTIONS = """
+            SELECT a.*, types.action_identifier AS action_type, worlds.identifier AS dimension,
+                   current_object.identifier AS current_object, old_object.identifier AS old_object,
+                   sources.name AS source_name, players.player_id AS player_uuid, players.player_name
+            FROM actions a
+            JOIN ActionResourceLocations types ON types.id = a.action_id
+            JOIN worlds ON worlds.id = a.world_id
+            JOIN ObjectResourceLocations current_object ON current_object.id = a.object_id
+            JOIN ObjectResourceLocations old_object ON old_object.id = a.old_object_id
+            JOIN sources ON sources.id = a.source
+            LEFT JOIN players ON players.id = a.player_id
+            """;
+
+    private final DataSource source;
+    private final boolean sqlite;
+    private final BooleanSupplier saveAllowed;
+    private final BooleanSupplier logSql;
+    private final Predicate<String> registeredType;
+    private final ExecutorService executor;
+    private final Map<Lookup, Map<Object, Integer>> cache = new EnumMap<>(Lookup.class);
+    private final Set<CompletableFuture<?>> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile boolean closed;
+    private volatile String databaseType;
+
+    public ActionDatabase(DataSource source, Path directory, BooleanSupplier saveAllowed,
+                          BooleanSupplier logSql, Predicate<String> registeredType) {
+        sqlite = source == null;
+        if (sqlite) {
+            org.sqlite.SQLiteDataSource local = new org.sqlite.SQLiteDataSource();
+            local.setUrl("jdbc:sqlite:" + directory.resolve("sculkprotect.sqlite").toAbsolutePath());
+            this.source = local;
+        } else {
+            this.source = source;
+        }
+        this.saveAllowed = saveAllowed;
+        this.logSql = logSql;
+        this.registeredType = registeredType;
+        executor = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "SculkProtect Database");
+            thread.setDaemon(true);
+            return thread;
+        });
+        for (Lookup lookup : Lookup.values()) {
+            cache.put(lookup, new HashMap<>());
+        }
+    }
+
+    public void open(boolean updateSchema) throws SQLException {
+        try (Connection connection = openConnection()) {
+            Schema.open(connection, updateSchema, LOGGER);
+            databaseType = connection.getMetaData().getDatabaseProductName();
+        }
+    }
+
+    public String databaseType() {
+        return databaseType;
+    }
+
+    public CompletableFuture<Void> registerType(String identifier) {
+        return submit(tx -> {
+            tx.store(Lookup.ACTION, identifier);
+            return null;
+        });
+    }
+
+    public CompletableFuture<Void> warmUp(Collection<ResourceLocation> identifiers) {
+        return submit(tx -> {
+            for (Lookup lookup : Lookup.values()) {
+                tx.load(lookup);
+            }
+            for (ResourceLocation identifier : identifiers) {
+                tx.store(Lookup.OBJECT, identifier.toString());
+            }
+            return null;
+        });
+    }
+
+    public CompletableFuture<Void> insertBatch(List<ActionRecord> records) {
+        List<ActionRecord> batch = List.copyOf(records);
+        return submit(tx -> {
+            String sql = """
+                    INSERT INTO actions(action_id, time, x, y, z, world_id, object_id, old_object_id,
+                                        block_state, old_block_state, source, player_id, extra_data, rolled_back)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """;
+            try (PreparedStatement statement = tx.connection.prepareStatement(sql)) {
+                for (ActionRecord record : batch) {
+                    ResourceLocation world = record.world() == null ? Level.OVERWORLD.location() : record.world();
+                    BlockPos pos = record.position();
+                    Integer player = record.sourceProfile() == null ? null : tx.player(record.sourceProfile(), false);
+                    tx.bind(statement, sql, tx.store(Lookup.ACTION, record.identifier()), TIME.format(record.timestamp()),
+                            pos.getX(), pos.getY(), pos.getZ(), tx.store(Lookup.WORLD, world.toString()),
+                            tx.store(Lookup.OBJECT, record.object().toString()),
+                            tx.store(Lookup.OBJECT, record.oldObject().toString()),
+                            record.objectState(), record.oldObjectState(), tx.store(Lookup.SOURCE, record.sourceName()),
+                            player, record.extraData(), record.rolledBack());
+                    statement.addBatch();
+                }
+                statement.executeBatch();
+            }
+            return null;
+        });
+    }
+
+    public CompletableFuture<SearchResult> search(SearchParams params, int page, int pageSize) {
+        if (pageSize < 1) {
+            throw new IllegalArgumentException("pageSize must be positive");
+        }
+        return submit(tx -> {
+            Where where = tx.filter(params);
+            long count = tx.count(where);
+            int total = (int) Math.min(Integer.MAX_VALUE, count == 0 ? 0 : (count - 1) / pageSize + 1);
+            if (count == 0 || page > total) {
+                return new SearchResult(List.of(), params, page, total);
+            }
+            long offset = (Math.max(1L, page) - 1) * pageSize;
+            List<ActionRecord> records = tx.actions(where, " ORDER BY a.id DESC LIMIT ? OFFSET ?", pageSize, offset);
+            return new SearchResult(records, params, page, total);
+        });
+    }
+
+    public CompletableFuture<SearchResult> inspect(ResourceLocation world, BlockPos position, int page, int pageSize) {
+        BoundingBox bounds = new BoundingBox(position.getX(), position.getY(), position.getZ(),
+                position.getX(), position.getY(), position.getZ());
+        return search(SearchParams.builder().bounds(bounds).worlds(Set.of(SearchParams.allow(world))).build(), page, pageSize);
+    }
+
+    public CompletableFuture<Long> count(SearchParams params) {
+        return submit(tx -> tx.count(tx.filter(params)));
+    }
+
+    public CompletableFuture<List<ActionRecord>> selectReversal(SearchParams params, boolean restore) {
+        return submit(tx -> tx.selectReversal(params, restore));
+    }
+
+    public CompletableFuture<List<ActionRecord>> flagReversal(SearchParams params, boolean restore) {
+        return submit(tx -> {
+            List<ActionRecord> actions = tx.selectReversal(params, restore);
+            tx.setRolledBack(actions.stream().map(ActionRecord::id).toList(), !restore);
+            return actions.stream().map(action -> action.withRolledBack(!restore)).toList();
+        });
+    }
+
+    public CompletableFuture<Void> setRolledBack(Collection<Integer> ids, boolean rolledBack) {
+        List<Integer> copy = List.copyOf(ids);
+        return submit(tx -> {
+            tx.setRolledBack(copy, rolledBack);
+            return null;
+        });
+    }
+
+    public CompletableFuture<Integer> purge(SearchParams params) {
+        return submit(tx -> {
+            Where where = tx.filter(params);
+            return tx.update("DELETE FROM actions WHERE id IN (SELECT a.id FROM actions a" + where.sql() + ")",
+                    where.arguments.toArray());
+        });
+    }
+
+    public CompletableFuture<Void> playerJoined(GameProfile profile) {
+        return submit(tx -> {
+            tx.player(profile, true);
+            return null;
+        });
+    }
+
+    public CompletableFuture<List<PlayerRecord>> players(Set<UUID> profiles) {
+        Set<UUID> uuids = Set.copyOf(profiles);
+        return submit(tx -> {
+            Where where = new Where();
+            if (!uuids.isEmpty()) {
+                where.add("player_id IN (" + placeholders(uuids.size()) + ")",
+                        uuids.stream().map(ActionDatabase::uuidBytes).toArray());
+            }
+            return tx.query("SELECT player_id, player_name, first_join, last_join FROM players" + where.sql(), rows -> {
+                List<PlayerRecord> result = new ArrayList<>();
+                while (rows.next()) {
+                    result.add(new PlayerRecord(
+                            new GameProfile(uuid(rows.getBytes(1)), rows.getString(2)),
+                            instant(rows.getString(3)), instant(rows.getString(4))));
+                }
+                return List.copyOf(result);
+            }, where.arguments.toArray());
+        });
+    }
+
+    public CompletableFuture<Set<String>> knownSources() {
+        return submit(tx -> {
+            tx.load(Lookup.SOURCE);
+            return tx.staged.get(Lookup.SOURCE).keySet().stream().map(String.class::cast)
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        });
+    }
+
+    public CompletableFuture<List<GameProfile>> playersNamed(String name) {
+        return submit(tx -> tx.query("SELECT player_id, player_name FROM players WHERE LOWER(player_name) = LOWER(?)",
+                rows -> {
+                    List<GameProfile> matches = new ArrayList<>();
+                    while (rows.next()) {
+                        matches.add(new GameProfile(uuid(rows.getBytes(1)), rows.getString(2)));
+                    }
+                    return List.copyOf(matches);
+                }, name));
+    }
+
+    @Override
+    public void close() {
+        closed = true;
+        executor.shutdownNow();
+        for (CompletableFuture<?> request : pending) {
+            request.cancel(false);
+        }
+    }
+
+    private Connection openConnection() throws SQLException {
+        Connection connection = source.getConnection();
+        if (sqlite) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("PRAGMA foreign_keys = ON");
+                statement.execute("PRAGMA busy_timeout = 1000");
+            } catch (SQLException error) {
+                connection.close();
+                throw error;
+            }
+        }
+        return connection;
+    }
+
+    private <T> CompletableFuture<T> submit(TransactionWork<T> work) {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        pending.add(result);
+        result.whenComplete((value, error) -> pending.remove(result));
+        try {
+            executor.execute(() -> {
+                try {
+                    if (!result.isDone()) {
+                        result.complete(run(work));
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    result.completeExceptionally(error);
+                } catch (Exception error) {
+                    result.completeExceptionally(error);
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            result.completeExceptionally(error);
+        }
+        return result;
+    }
+
+    private <T> T run(TransactionWork<T> work) throws SQLException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            while (!closed && !saveAllowed.getAsBoolean()) {
+                Thread.sleep(1000);
+            }
+            if (closed) {
+                throw new InterruptedException("Database is closed");
+            }
+            Connection connection = null;
+            try {
+                connection = openConnection();
+                connection.setAutoCommit(false);
+                Transaction tx = new Transaction(connection);
+                T result;
+                try {
+                    result = work.run(tx);
+                    connection.commit();
+                } catch (SQLException | RuntimeException error) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackError) {
+                        error.addSuppressed(rollbackError);
+                    }
+                    throw error;
+                }
+                tx.staged.forEach((key, rows) -> cache.get(key).putAll(rows));
+                return result;
+            } catch (SQLException error) {
+                if (attempt >= 10 || closed) {
+                    throw error;
+                }
+            } finally {
+                if (connection != null) {
+                    try {
+                        connection.close();
+                    } catch (SQLException error) {
+                        LOGGER.warn("Could not close the SculkProtect database connection", error);
+                    }
+                }
+            }
+            Thread.sleep(Math.min(300_000, 1000L << (attempt - 1)));
+        }
+    }
+
+    private final class Transaction {
+        private final Connection connection;
+        private final boolean log = logSql.getAsBoolean();
+        private final Map<Lookup, Map<Object, Integer>> staged = new EnumMap<>(Lookup.class);
+
+        private Transaction(Connection connection) {
+            this.connection = connection;
+        }
+
+        private Map<Object, Integer> stage(Lookup lookup) {
+            return staged.computeIfAbsent(lookup, key -> new HashMap<>());
+        }
+
+        private void load(Lookup lookup) throws SQLException {
+            query("SELECT " + lookup.column + ", id FROM " + lookup.table, rows -> {
+                while (rows.next()) {
+                    Object key = lookup == Lookup.PLAYER ? uuid(rows.getBytes(1)) : rows.getString(1);
+                    stage(lookup).put(key, rows.getInt(2));
+                }
+                return null;
+            });
+        }
+
+        private Integer find(Lookup lookup, Object value) throws SQLException {
+            Integer id = stage(lookup).get(value);
+            if (id == null) {
+                id = cache.get(lookup).get(value);
+            }
+            if (id != null) {
+                return id;
+            }
+            Object stored = value instanceof UUID uuid ? uuidBytes(uuid) : value;
+            id = query("SELECT id FROM " + lookup.table + " WHERE " + lookup.column + " = ?",
+                    rows -> rows.next() ? rows.getInt(1) : null, stored);
+            if (id != null) {
+                stage(lookup).put(value, id);
+            }
+            return id;
+        }
+
+        private int store(Lookup lookup, String value) throws SQLException {
+            Integer id = find(lookup, value);
+            if (id == null) {
+                id = insert("INSERT INTO " + lookup.table + " (" + lookup.column + ") VALUES (?)", value);
+                stage(lookup).put(value, id);
+            }
+            return id;
+        }
+
+        private int player(GameProfile profile, boolean join) throws SQLException {
+            UUID uuid = profile.getId();
+            Integer id = find(Lookup.PLAYER, uuid);
+            if (id == null || join) {
+                String now = TIME.format(Instant.now());
+                if (id == null) {
+                    id = insert("INSERT INTO players (player_id, player_name, first_join, last_join) VALUES (?, ?, ?, ?)",
+                            uuidBytes(uuid), profile.getName(), now, now);
+                    stage(Lookup.PLAYER).put(uuid, id);
+                } else {
+                    update("UPDATE players SET player_name = ?, last_join = ? WHERE id = ?", profile.getName(), now, id);
+                }
+            }
+            return id;
+        }
+
+        private Where filter(SearchParams params) throws SQLException {
+            Where where = new Where();
+            BoundingBox box = params.bounds();
+            if (box != null && !global(box)) {
+                where.add("a.x BETWEEN ? AND ? AND a.y BETWEEN ? AND ? AND a.z BETWEEN ? AND ?",
+                        box.minX(), box.maxX(), box.minY(), box.maxY(), box.minZ(), box.maxZ());
+            }
+            if (params.before() != null) {
+                where.add("a.time <= ?", TIME.format(params.before()));
+            }
+            if (params.after() != null) {
+                where.add("a.time >= ?", TIME.format(params.after()));
+            }
+            if (params.rolledBack() != null) {
+                where.add("a.rolled_back = ?", params.rolledBack());
+            }
+            category(where, Lookup.SOURCE, params.sourceNames(), Function.identity());
+            category(where, Lookup.ACTION, params.actions(), Function.identity());
+            category(where, Lookup.WORLD, params.worlds(), ResourceLocation::toString);
+            category(where, Lookup.OBJECT, params.objects(), ResourceLocation::toString);
+            category(where, Lookup.PLAYER, params.sourcePlayerIds(), Function.identity());
+            return where;
+        }
+
+        private <T> void category(Where where, Lookup lookup, Set<SearchParams.Filter<T>> entries,
+                                  Function<T, ?> key) throws SQLException {
+            if (entries == null || entries.isEmpty()) {
+                return;
+            }
+            List<String> allowed = new ArrayList<>();
+            List<Object> arguments = new ArrayList<>();
+            for (SearchParams.Filter<T> entry : entries) {
+                Integer id = find(lookup, key.apply(entry.value()));
+                if (id == null) {
+                    where.add("1 = 0");
+                    return;
+                }
+                if (entry.allowed()) {
+                    allowed.add(lookup == Lookup.OBJECT ? "(a.object_id = ? OR a.old_object_id = ?)"
+                            : lookup.actionColumn + " = ?");
+                    arguments.add(id);
+                    if (lookup == Lookup.OBJECT) {
+                        arguments.add(id);
+                    }
+                } else if (lookup == Lookup.OBJECT) {
+                    where.add("a.object_id <> ? AND a.old_object_id <> ?", id, id);
+                } else {
+                    where.add("(" + lookup.actionColumn + " <> ? OR " + lookup.actionColumn + " IS NULL)", id);
+                }
+            }
+            if (!allowed.isEmpty()) {
+                where.add("(" + String.join(" OR ", allowed) + ")", arguments.toArray());
+            }
+        }
+
+        private long count(Where where) throws SQLException {
+            return query("SELECT COUNT(*) FROM actions a" + where.sql(), rows -> {
+                rows.next();
+                return rows.getLong(1);
+            }, where.arguments.toArray());
+        }
+
+        private List<ActionRecord> selectReversal(SearchParams params, boolean restore) throws SQLException {
+            Where where = filter(params);
+            where.add("a.rolled_back = ?", restore);
+            return actions(where, restore ? " ORDER BY a.id ASC" : " ORDER BY a.id DESC");
+        }
+
+        private List<ActionRecord> actions(Where where, String suffix, Object... moreArgs) throws SQLException {
+            List<Object> args = new ArrayList<>(where.arguments);
+            java.util.Collections.addAll(args, moreArgs);
+            return query(SELECT_ACTIONS + where.sql() + suffix, this::readActions, args.toArray());
+        }
+
+        private List<ActionRecord> readActions(ResultSet rows) throws SQLException {
+            List<ActionRecord> records = new ArrayList<>();
+            while (rows.next()) {
+                String identifier = rows.getString("action_type");
+                if (!registeredType.test(identifier)) {
+                    LOGGER.warn("Unknown action type {}", identifier);
+                    continue;
+                }
+                byte[] player = rows.getBytes("player_uuid");
+                GameProfile profile = player == null ? null : new GameProfile(uuid(player), rows.getString("player_name"));
+                records.add(new ActionRecord(
+                        rows.getInt("id"), identifier, instant(rows.getString("time")),
+                        new BlockPos(rows.getInt("x"), rows.getInt("y"), rows.getInt("z")),
+                        new ResourceLocation(rows.getString("dimension")),
+                        new ResourceLocation(rows.getString("current_object")),
+                        new ResourceLocation(rows.getString("old_object")),
+                        rows.getString("block_state"), rows.getString("old_block_state"), rows.getString("source_name"),
+                        profile, rows.getString("extra_data"), rows.getBoolean("rolled_back")));
+            }
+            return List.copyOf(records);
+        }
+
+        private void setRolledBack(List<Integer> ids, boolean value) throws SQLException {
+            for (int start = 0; start < ids.size(); start += 500) {
+                List<Integer> batch = ids.subList(start, Math.min(start + 500, ids.size()));
+                List<Object> args = new ArrayList<>(batch.size() + 1);
+                args.add(value);
+                args.addAll(batch);
+                update("UPDATE actions SET rolled_back = ? WHERE id IN (" + placeholders(batch.size()) + ")", args.toArray());
+            }
+        }
+
+        private <T> T query(String sql, ReadRows<T> reader, Object... args) throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                bind(statement, sql, args);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return reader.read(rows);
+                }
+            }
+        }
+
+        private int update(String sql, Object... args) throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                bind(statement, sql, args);
+                return statement.executeUpdate();
+            }
+        }
+
+        private int insert(String sql, Object... args) throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                bind(statement, sql, args);
+                statement.executeUpdate();
+                try (ResultSet keys = statement.getGeneratedKeys()) {
+                    if (!keys.next()) {
+                        throw new SQLException("Database did not return an ID for an inserted row");
+                    }
+                    return keys.getInt(1);
+                }
+            }
+        }
+
+        private void bind(PreparedStatement statement, String sql, Object... args) throws SQLException {
+            for (int i = 0; i < args.length; i++) {
+                statement.setObject(i + 1, args[i]);
+            }
+            if (log) {
+                LOGGER.info("SQL: {} {}", sql.strip(), java.util.Arrays.deepToString(args));
+            }
+        }
+    }
+
+    private static String placeholders(int size) {
+        return String.join(", ", java.util.Collections.nCopies(size, "?"));
+    }
+
+    private static boolean global(BoundingBox box) {
+        return box.minX() == -Integer.MAX_VALUE && box.minY() == -Integer.MAX_VALUE && box.minZ() == -Integer.MAX_VALUE
+                && box.maxX() == Integer.MAX_VALUE && box.maxY() == Integer.MAX_VALUE && box.maxZ() == Integer.MAX_VALUE;
+    }
+
+    private static Instant instant(String time) {
+        return LocalDateTime.parse(time, STORED_TIME).toInstant(ZoneOffset.UTC);
+    }
+
+    private static byte[] uuidBytes(UUID uuid) {
+        return ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array();
+    }
+
+    private static UUID uuid(byte[] bytes) {
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        return new UUID(buffer.getLong(), buffer.getLong());
+    }
+
+    private enum Lookup {
+        ACTION(Schema.ACTION_TYPES, "action_identifier", "a.action_id"),
+        OBJECT(Schema.OBJECTS, "identifier", "a.object_id"),
+        WORLD("worlds", "identifier", "a.world_id"),
+        SOURCE("sources", "name", "a.source"),
+        PLAYER("players", "player_id", "a.player_id");
+
+        private final String table;
+        private final String column;
+        private final String actionColumn;
+
+        Lookup(String table, String column, String actionColumn) {
+            this.table = table;
+            this.column = column;
+            this.actionColumn = actionColumn;
+        }
+    }
+
+    private static final class Where {
+        private final List<String> clauses = new ArrayList<>();
+        private final List<Object> arguments = new ArrayList<>();
+
+        private void add(String condition, Object... values) {
+            clauses.add(condition);
+            java.util.Collections.addAll(arguments, values);
+        }
+
+        private String sql() {
+            return clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses);
+        }
+    }
+
+    @FunctionalInterface
+    private interface TransactionWork<T> {
+        T run(Transaction tx) throws SQLException;
+    }
+
+    @FunctionalInterface
+    private interface ReadRows<T> {
+        T read(ResultSet rows) throws SQLException;
+    }
+
+    public record PlayerRecord(GameProfile profile, Instant firstJoin, Instant lastJoin) {
+    }
+}

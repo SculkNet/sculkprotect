@@ -1,0 +1,25 @@
+package net.sculknet.sculkprotect.mixin.blocks.sign;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.sculknet.sculkprotect.hook.BlockCapture;
+import net.sculknet.sculkprotect.hook.Capture;
+import net.sculknet.sculkprotect.hook.HookContext;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(SignBlock.class)
+abstract class SignBlockMixin {
+    @WrapMethod(method = "use")
+    private InteractionResult sculkprotect$use(BlockState state, Level level, BlockPos pos, Player player,
+            net.minecraft.world.InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
+        return BlockCapture.observe(level, pos, new HookContext("player", Capture.profile(player)),
+                () -> original.call(state, level, pos, player, hand, hit));
+    }
+}

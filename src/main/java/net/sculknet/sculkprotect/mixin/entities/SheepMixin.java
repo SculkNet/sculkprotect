@@ -1,0 +1,35 @@
+package net.sculknet.sculkprotect.mixin.entities;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.player.Player;
+import net.sculknet.sculkprotect.hook.Capture;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(Sheep.class)
+public abstract class SheepMixin {
+    @Unique private CompoundTag sculkprotect$beforeShear;
+
+    @Inject(method = "mobInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/animal/Sheep;shear(Lnet/minecraft/sounds/SoundSource;)V"))
+    private void sculkprotect$captureShear(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> callback) {
+        Sheep self = (Sheep) (Object) this;
+        sculkprotect$beforeShear = Capture.active() && self.level() instanceof ServerLevel ? Capture.snapshot(self) : null;
+    }
+
+    @Inject(method = "mobInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/animal/Sheep;shear(Lnet/minecraft/sounds/SoundSource;)V", shift = At.Shift.AFTER))
+    private void sculkprotect$recordShear(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> callback) {
+        Sheep self = (Sheep) (Object) this;
+        if (sculkprotect$beforeShear != null && self.level() instanceof ServerLevel world) {
+            Capture.entityChange(world, self.blockPosition(), sculkprotect$beforeShear, self, null, player, "shear");
+        }
+        sculkprotect$beforeShear = null;
+    }
+}

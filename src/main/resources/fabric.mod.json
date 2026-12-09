@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "${modId}",
+  "version": "${version}",
+  "name": "${modName}",
+  "description": "${description}",
+  "authors": ["${authors}"],
+  "contact": {"homepage": "${homepage}", "issues": "${issues}", "sources": "${sources}"},
+  "license": "${license}",
+  "environment": "server",
+  "entrypoints": {"server": ["net.sculknet.sculkprotect.loaders.fabric.FabricEntrypoint"]},
+  "mixins": ["sculkprotect.mixins.json"],
+  "breaks": {"cardboard": "*"},
+  "depends": {"fabricloader": ">=${loader}", "minecraft": "${minecraft}", "fabric-api": "*", "java": ">=17"}
+}

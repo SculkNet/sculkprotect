@@ -1,0 +1,131 @@
+package net.sculknet.sculkprotect.hook;
+
+import com.mojang.authlib.GameProfile;
+import java.time.Instant;
+import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionEvents;
+import net.sculknet.sculkprotect.queue.ActionQueue;
+import net.sculknet.sculkprotect.util.SerializationHelper;
+
+public final class Capture {
+    private static final ResourceLocation AIR = new ResourceLocation("minecraft", "air");
+    private static Supplier<ActionQueue> queue = () -> null;
+
+    private Capture() {
+    }
+
+    public static void register(Supplier<ActionQueue> activeQueue) {
+        queue = activeQueue;
+        ActionEvents.BLOCK_PLACE.register((world, pos, state, entity, source, player) ->
+                block("block-place", world, pos, Blocks.AIR.defaultBlockState(), state, snapshot(entity), source, profile(player)));
+        ActionEvents.BLOCK_BREAK.register((world, pos, state, entity, source, player) ->
+                block("block-break", world, pos, state, Blocks.AIR.defaultBlockState(), snapshot(entity), source, profile(player)));
+        ActionEvents.BLOCK_CHANGE.register((world, pos, before, after, entity, ignored, source, player) ->
+                block("block-change", world, pos, before, after, snapshot(entity), source, profile(player)));
+        ActionEvents.ITEM_INSERT.register((world, pos, stack, source, actor) ->
+                inventory("item-insert", world, pos, stack, source, actor));
+        ActionEvents.ITEM_REMOVE.register((world, pos, stack, source, actor) ->
+                inventory("item-remove", world, pos, stack, source, actor));
+        ActionEvents.ENTITY_KILL.register(Capture::killed);
+        ActionEvents.ENTITY_CHANGE.register(Capture::entityChange);
+    }
+
+    public static boolean active() {
+        return !HookContext.suppressed() && queue.get() != null;
+    }
+
+    public static CompoundTag snapshot(BlockEntity entity) {
+        return entity == null ? null : entity.saveWithoutMetadata();
+    }
+
+    public static CompoundTag snapshot(Entity entity) {
+        return SerializationHelper.saveEntity(entity);
+    }
+
+    public static GameProfile profile(Entity player) {
+        return player instanceof ServerPlayer serverPlayer ? serverPlayer.getGameProfile() : null;
+    }
+
+    public static void block(String type, ServerLevel world, BlockPos pos, BlockState before, BlockState after,
+                             CompoundTag entity, String source, GameProfile player) {
+        emit(type, world, pos, BuiltInRegistries.BLOCK.getKey(after.getBlock()), BuiltInRegistries.BLOCK.getKey(before.getBlock()),
+                SerializationHelper.saveBlockState(after), SerializationHelper.saveBlockState(before), source, player, text(entity));
+    }
+
+    public static void inventory(String type, ServerLevel world, BlockPos pos, ItemStack stack, String source, LivingEntity actor) {
+        if (actor != null) {
+            source = actor instanceof ServerPlayer ? "player" : "unknown";
+        }
+        emit(type, world, pos, BuiltInRegistries.ITEM.getKey(stack.getItem()), AIR, null, null,
+                source, profile(actor), stack(stack, world));
+    }
+
+    public static void itemEntity(String type, ItemEntity entity, ItemStack stack, CompoundTag data, Entity actor) {
+        if (entity.level() instanceof ServerLevel world) {
+            boolean pickup = "item-pick-up".equals(type);
+            emit(type, world, entity.blockPosition(), BuiltInRegistries.ITEM.getKey(stack.getItem()), AIR,
+                    pickup ? null : text(data), pickup ? text(data) : null, "player", profile(actor), stack(stack, world));
+        }
+    }
+
+    public static void killed(ServerLevel world, BlockPos pos, Entity entity, DamageSource damage) {
+        Entity cause = damage.getEntity();
+        String source = cause instanceof ServerPlayer ? "player"
+                : cause == null ? damage.getMsgId() : BuiltInRegistries.ENTITY_TYPE.getKey(cause.getType()).getPath();
+        killed(world, pos, entity, source, profile(cause));
+    }
+
+    public static void killed(ServerLevel world, BlockPos pos, Entity entity, String source, GameProfile player) {
+        emit("entity-kill", world, pos, BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()),
+                AIR, null, null, source, player, text(snapshot(entity)));
+    }
+
+    public static void entityChange(ServerLevel world, BlockPos pos, CompoundTag before, Entity entity,
+                                    ItemStack stack, Entity actor, String source) {
+        CompoundTag after = snapshot(entity);
+        if (!after.equals(before)) {
+            ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+            emit("entity-change", world, pos, id, id, text(after), text(before), source, profile(actor), stack(stack, world));
+        }
+    }
+
+    public static void ride(String type, Entity vehicle, ServerPlayer player) {
+        if (vehicle.level() instanceof ServerLevel world) {
+            ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(vehicle.getType());
+            emit(type, world, vehicle.blockPosition(), id, id, text(snapshot(vehicle)), null, "player", profile(player), null);
+        }
+    }
+
+    private static String text(CompoundTag data) {
+        return data == null ? null : data.toString();
+    }
+
+    private static String stack(ItemStack stack, ServerLevel world) {
+        return stack == null ? null : SerializationHelper.saveItemStack(stack, world.registryAccess());
+    }
+
+    private static void emit(String identifier, ServerLevel world, BlockPos pos, ResourceLocation object,
+                             ResourceLocation oldObject, String current, String prior, String source,
+                             GameProfile player, String extra) {
+        ActionQueue active = queue.get();
+        if (active != null && !HookContext.suppressed()) {
+            active.enqueue(new ActionRecord(-1, identifier, Instant.now(), pos, world.dimension().location(),
+                    object, oldObject, current, prior, source, player, extra, false));
+        }
+    }
+}
