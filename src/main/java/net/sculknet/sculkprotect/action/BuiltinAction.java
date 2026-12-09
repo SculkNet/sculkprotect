@@ -121,6 +121,9 @@ public enum BuiltinAction implements ActionType {
         if (container != null) {
             return add ? ContainerHelper.add(stack, container) : ContainerHelper.remove(stack, container);
         }
+        if (add ? ContainerHelper.addStorage(world, pos, stack) : ContainerHelper.removeStorage(world, pos, stack)) {
+            return true;
+        }
         if (!stack.is(Items.WRITTEN_BOOK) && !stack.is(Items.WRITABLE_BOOK)) {
             return false;
         }

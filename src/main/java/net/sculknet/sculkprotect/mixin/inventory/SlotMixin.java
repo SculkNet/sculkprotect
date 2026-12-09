@@ -25,7 +25,7 @@ abstract class SlotMixin implements InventorySlotState {
     private void sculkprotect$recordChange(CallbackInfo ci) {
         Slot slot = (Slot) (Object) this;
         ItemStack current = slot.getItem().copy();
-        if (InventoryHooks.position(slot) != null && sculkprotect$menu instanceof InventoryMenuState state) {
+        if (InventoryHooks.isTracked(slot) && sculkprotect$menu instanceof InventoryMenuState state) {
             state.sculkprotect$changed(sculkprotect$last, current);
         }
         sculkprotect$last = current;

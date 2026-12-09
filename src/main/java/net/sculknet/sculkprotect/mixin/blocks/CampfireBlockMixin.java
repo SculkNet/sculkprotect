@@ -42,10 +42,12 @@ abstract class CampfireBlockMixin {
             Operation<Void> original) {
         BlockPos pos = hit.getBlockPos();
         var oldData = Capture.snapshot(level.getBlockEntity(pos));
-        original.call(state, level, hit, projectile);
+        original.call(level, state, hit, projectile);
         if (level instanceof ServerLevel world && Capture.active()) {
-            BlockState changed = state.setValue(CampfireBlock.LIT, true);
-            Capture.block("block-change", world, pos, state, changed, oldData, "fire", null);
+            BlockState after = world.getBlockState(pos);
+            if (after != state) {
+                Capture.block("block-change", world, pos, state, after, oldData, "fire", Capture.profile(projectile.getOwner()));
+            }
         }
     }
 }

@@ -25,6 +25,8 @@ final class Schema {
         if (sqlite) {
             execute(connection, "PRAGMA journal_mode = WAL");
         }
+        migrateTableName(connection, "ActionIdentifiers", ACTION_TYPES, logger);
+        migrateTableName(connection, "ObjectIdentifiers", OBJECTS, logger);
         boolean fresh = !tableExists(connection, "actions");
         table(connection, "players", primaryKey, """
                 player_id %s NOT NULL UNIQUE,
@@ -68,6 +70,14 @@ final class Schema {
             } catch (SQLException error) {
                 logger.warn("Could not create the actions_time index", error);
             }
+        }
+    }
+
+    private static void migrateTableName(Connection connection, String legacy, String target, Logger logger)
+            throws SQLException {
+        if (tableExists(connection, legacy) && !tableExists(connection, target)) {
+            execute(connection, "ALTER TABLE " + legacy + " RENAME TO " + target);
+            logger.info("Migrated legacy table {} to {}", legacy, target);
         }
     }
 

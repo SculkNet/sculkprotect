@@ -1,5 +1,9 @@
 package net.sculknet.sculkprotect.util;
 
+import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -79,6 +83,42 @@ public final class ContainerHelper {
         }
         container.setChanged();
         return true;
+    }
+
+    public static boolean addStorage(ServerLevel level, BlockPos pos, ItemStack requested) {
+        if (requested.isEmpty()) {
+            return true;
+        }
+        Storage<ItemVariant> storage = ItemStorage.SIDED.find(level, pos, null);
+        if (storage == null) {
+            return false;
+        }
+        try (Transaction tx = Transaction.openOuter()) {
+            long inserted = storage.insert(ItemVariant.of(requested), requested.getCount(), tx);
+            if (inserted == requested.getCount()) {
+                tx.commit();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean removeStorage(ServerLevel level, BlockPos pos, ItemStack requested) {
+        if (requested.isEmpty()) {
+            return true;
+        }
+        Storage<ItemVariant> storage = ItemStorage.SIDED.find(level, pos, null);
+        if (storage == null) {
+            return false;
+        }
+        try (Transaction tx = Transaction.openOuter()) {
+            long extracted = storage.extract(ItemVariant.of(requested), requested.getCount(), tx);
+            if (extracted == requested.getCount()) {
+                tx.commit();
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean removeBook(BlockEntity entity) {

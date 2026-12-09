@@ -41,6 +41,20 @@ public final class SculkProtectConfig {
         defaults = new Toml().read(new StringReader(new String(bundled, StandardCharsets.UTF_8)));
         Files.createDirectories(configDirectory);
         if (Files.notExists(file)) {
+            Path legacy = configDirectory.resolve("ledger.toml");
+            if (Files.exists(legacy)) {
+                try {
+                    String legacyText = Files.readString(legacy);
+                    Values parsed = parse(legacyText);
+                    Files.writeString(file, legacyText, java.nio.file.StandardOpenOption.CREATE_NEW);
+                    previousText = legacyText;
+                    current = parsed;
+                    LOGGER.info("Migrated legacy config {} to {}", legacy, file);
+                    return;
+                } catch (IOException | RuntimeException error) {
+                    LOGGER.warn("Could not migrate legacy config {}; using defaults", legacy, error);
+                }
+            }
             Files.write(file, bundled, java.nio.file.StandardOpenOption.CREATE_NEW);
             LOGGER.info("Created {}", file);
         }

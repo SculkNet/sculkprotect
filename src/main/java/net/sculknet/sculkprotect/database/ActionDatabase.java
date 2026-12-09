@@ -2,7 +2,9 @@ package net.sculknet.sculkprotect.database;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -63,6 +65,7 @@ public final class ActionDatabase implements AutoCloseable {
             """;
 
     private final DataSource source;
+    private final Path directory;
     private final boolean sqlite;
     private final BooleanSupplier saveAllowed;
     private final BooleanSupplier logSql;
@@ -75,6 +78,7 @@ public final class ActionDatabase implements AutoCloseable {
 
     public ActionDatabase(DataSource source, Path directory, BooleanSupplier saveAllowed,
                           BooleanSupplier logSql, Predicate<String> registeredType) {
+        this.directory = directory;
         sqlite = source == null;
         if (sqlite) {
             org.sqlite.SQLiteDataSource local = new org.sqlite.SQLiteDataSource();
@@ -97,9 +101,45 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public void open(boolean updateSchema) throws SQLException {
+        if (sqlite) {
+            migrateLegacyDatabase();
+        }
         try (Connection connection = openConnection()) {
             Schema.open(connection, updateSchema, LOGGER);
             databaseType = connection.getMetaData().getDatabaseProductName();
+        }
+    }
+
+    private void migrateLegacyDatabase() {
+        Path target = directory.resolve("sculkprotect.sqlite");
+        Path legacy = directory.resolve("ledger.sqlite");
+        if (Files.exists(target) || Files.notExists(legacy)) {
+            return;
+        }
+        try {
+            Files.createDirectories(directory);
+            Files.copy(legacy, target);
+            copyIfExists(directory.resolve("ledger.sqlite-wal"), directory.resolve("sculkprotect.sqlite-wal"));
+            copyIfExists(directory.resolve("ledger.sqlite-shm"), directory.resolve("sculkprotect.sqlite-shm"));
+            LOGGER.info("Migrated legacy database {} to {}", legacy, target);
+        } catch (IOException error) {
+            deleteQuietly(target);
+            deleteQuietly(directory.resolve("sculkprotect.sqlite-wal"));
+            deleteQuietly(directory.resolve("sculkprotect.sqlite-shm"));
+            LOGGER.warn("Could not migrate legacy database {} to {}", legacy, target, error);
+        }
+    }
+
+    private static void copyIfExists(Path from, Path to) throws IOException {
+        if (Files.exists(from)) {
+            Files.copy(from, to);
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
         }
     }
 

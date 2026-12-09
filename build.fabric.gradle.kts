@@ -12,7 +12,12 @@ group = property("mod.group").toString()
 base.archivesName = property("mod.id").toString()
 tasks.withType<AbstractArchiveTask>().configureEach { archiveVersion.set(archiveVersionValue) }
 
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven("https://api.modrinth.com/maven") {
+        content { includeGroup("maven.modrinth") }
+    }
+}
 dependencies {
     minecraft("com.mojang:minecraft:$minecraftVersion")
     loomx.applyMojangMappings()
@@ -26,6 +31,8 @@ dependencies {
         exclude(group = "net.fabricmc.fabric-api")
     }
     include("me.lucko:fabric-permissions-api:0.3.1")
+    modCompileOnly("maven.modrinth:sophisticated-core-unofficial-fabric-port:1.20.1-1.2.7.15.166")
+    modCompileOnly("maven.modrinth:sophisticated-storage-unofficial-fabric-port:1.20.1-1.3.5.11.142")
 }
 loom { fabricModJsonPath = rootProject.file("src/main/resources/fabric.mod.json") }
 java {

@@ -20,13 +20,15 @@ abstract class CandleProjectileMixin {
             Operation<Void> original) {
         BlockPos pos = hit.getBlockPos();
         if (!(state.getBlock() instanceof AbstractCandleBlock)) {
-            original.call(state, level, hit, projectile);
+            original.call(level, state, hit, projectile);
             return;
         }
-        original.call(state, level, hit, projectile);
+        original.call(level, state, hit, projectile);
         if (level instanceof ServerLevel world && Capture.active()) {
-            BlockState changed = state.setValue(AbstractCandleBlock.LIT, !state.getValue(AbstractCandleBlock.LIT));
-            Capture.block("block-change", world, pos, state, changed, null, "fire", null);
+            BlockState after = world.getBlockState(pos);
+            if (after != state) {
+                Capture.block("block-change", world, pos, state, after, null, "fire", Capture.profile(projectile.getOwner()));
+            }
         }
     }
 }
