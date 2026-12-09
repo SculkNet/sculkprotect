@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import me.lucko.fabric.api.permissions.v0.Permissions;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
@@ -64,6 +65,8 @@ import org.slf4j.Logger;
 
 public final class SculkProtectCommands {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int REVERSAL_BATCH_LIMIT = 256;
+    private static final long REVERSAL_TICK_BUDGET_NANOS = 15_000_000L;
     private final SculkProtectRuntime runtime;
     private final Messages messages;
     private final QueryParser queries;
@@ -71,6 +74,7 @@ public final class SculkProtectCommands {
     private final Set<UUID> inspecting = ConcurrentHashMap.newKeySet();
     private final Map<String, SearchParams> cachedSearch = new ConcurrentHashMap<>();
     private CompletableFuture<Void> reversalTail = CompletableFuture.completedFuture(null);
+    private PendingReversal activeReversal;
     private ResultOutput networkOutput = (player, result) -> false;
 
     public SculkProtectCommands(SculkProtectRuntime runtime, Messages messages, QueryParser queries, PreviewService previews) {
@@ -85,11 +89,17 @@ public final class SculkProtectCommands {
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> inspectClick(player, pos));
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> hand == InteractionHand.MAIN_HAND
                 ? inspectClick(player, hit.getBlockPos().relative(hit.getDirection())) : InteractionResult.PASS);
+        ServerTickEvents.END_SERVER_TICK.register(server -> tickReversal());
     }
 
     public void clear() {
         inspecting.clear();
         cachedSearch.clear();
+        PendingReversal pending = activeReversal;
+        activeReversal = null;
+        if (pending != null) {
+            pending.completion.complete(List.copyOf(pending.successful));
+        }
     }
 
     public void setNetworkOutput(ResultOutput output) {
@@ -254,7 +264,7 @@ public final class SculkProtectCommands {
         ActionDatabase database = db();
         CompletableFuture<Void> operation = reversalTail.handle((ignored, error) -> null)
                 .thenCompose(ignored -> database.selectReversal(params, restore))
-                .thenCompose(records -> source.getServer().submit(() -> apply(source, records, restore, announce)))
+                .thenCompose(records -> startReversal(source, records, restore, announce))
                 .thenCompose(ids -> ids.isEmpty() ? CompletableFuture.completedFuture(null)
                         : database.setRolledBack(ids, !restore));
         reversalTail = operation;
@@ -262,34 +272,65 @@ public final class SculkProtectCommands {
         return operation;
     }
 
-    private List<Integer> apply(CommandSourceStack source, List<ActionRecord> records, boolean restore, boolean announce) {
-        if (records.isEmpty()) {
-            if (announce) failure(source, "error.sculkprotect.command.no_results");
-            return List.of();
+    private CompletableFuture<List<Integer>> startReversal(CommandSourceStack source, List<ActionRecord> records,
+                                                           boolean restore, boolean announce) {
+        CompletableFuture<List<Integer>> completion = new CompletableFuture<>();
+        source.getServer().execute(() -> {
+            if (records.isEmpty()) {
+                if (announce) {
+                    failure(source, "error.sculkprotect.command.no_results");
+                }
+                completion.complete(List.of());
+                return;
+            }
+            String key = restore ? "text.sculkprotect.restore." : "text.sculkprotect.rollback.";
+            if (announce) {
+                feedback(source, key + "start", true, records.size());
+            }
+            activeReversal = new PendingReversal(source, records, restore, announce, key, completion);
+            tickReversal();
+        });
+        return completion;
+    }
+
+    private void tickReversal() {
+        PendingReversal job = activeReversal;
+        if (job == null) {
+            return;
         }
-        String key = restore ? "text.sculkprotect.restore." : "text.sculkprotect.rollback.";
-        if (announce) feedback(source, key + "start", true, records.size());
-        List<Integer> successful = new ArrayList<>();
-        Map<String, Integer> failed = new HashMap<>();
-        for (ActionRecord record : records) {
+        long deadline = System.nanoTime() + REVERSAL_TICK_BUDGET_NANOS;
+        int processed = 0;
+        while (job.index < job.records.size() && processed < REVERSAL_BATCH_LIMIT) {
+            ActionRecord record = job.records.get(job.index++);
             ActionType action = runtime.actions().get(record.identifier());
             boolean success = false;
             if (action != null) {
                 try {
-                    success = HookContext.withoutCapture(() -> restore
-                            ? action.restore(record, source.getServer()) : action.rollback(record, source.getServer()));
+                    success = HookContext.withoutCapture(() -> job.restore
+                            ? action.restore(record, job.source.getServer())
+                            : action.rollback(record, job.source.getServer()));
                 } catch (RuntimeException error) {
                     LOGGER.warn("Could not reverse action {}", record.id(), error);
                 }
             }
-            if (success) successful.add(record.id());
-            else failed.merge(record.identifier(), 1, Integer::sum);
+            if (success) {
+                job.successful.add(record.id());
+            } else {
+                job.failed.merge(record.identifier(), 1, Integer::sum);
+            }
+            processed++;
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
         }
-        if (announce) {
-            failed.forEach((type, count) -> feedback(source, key + "fail", true, type, count));
-            feedback(source, key + "finish", true, records.size());
+        if (job.index >= job.records.size()) {
+            activeReversal = null;
+            if (job.announce) {
+                job.failed.forEach((type, count) -> feedback(job.source, job.key + "fail", true, type, count));
+                feedback(job.source, job.key + "finish", true, job.records.size());
+            }
+            job.completion.complete(List.copyOf(job.successful));
         }
-        return successful;
     }
 
     private int preview(CommandSourceStack source, SearchParams params, boolean restore) throws CommandSyntaxException {
@@ -405,6 +446,28 @@ public final class SculkProtectCommands {
     @FunctionalInterface
     private interface QueryCommand {
         int run(CommandSourceStack source, SearchParams params) throws CommandSyntaxException;
+    }
+
+    private static final class PendingReversal {
+        final CommandSourceStack source;
+        final List<ActionRecord> records;
+        final boolean restore;
+        final boolean announce;
+        final String key;
+        final CompletableFuture<List<Integer>> completion;
+        final List<Integer> successful = new ArrayList<>();
+        final Map<String, Integer> failed = new HashMap<>();
+        int index;
+
+        PendingReversal(CommandSourceStack source, List<ActionRecord> records, boolean restore,
+                        boolean announce, String key, CompletableFuture<List<Integer>> completion) {
+            this.source = source;
+            this.records = records;
+            this.restore = restore;
+            this.announce = announce;
+            this.key = key;
+            this.completion = completion;
+        }
     }
 
     @FunctionalInterface

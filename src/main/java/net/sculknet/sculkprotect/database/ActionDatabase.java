@@ -81,6 +81,7 @@ public final class ActionDatabase implements AutoCloseable {
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
     private volatile String databaseType;
+    private volatile boolean integerTimestamps = true;
 
     public ActionDatabase(DataSource source, Path directory, BooleanSupplier saveAllowed,
                           BooleanSupplier logSql, Predicate<String> registeredType) {
@@ -119,6 +120,7 @@ public final class ActionDatabase implements AutoCloseable {
         try (Connection connection = openConnection(false)) {
             Schema.open(connection, updateSchema, LOGGER);
             databaseType = connection.getMetaData().getDatabaseProductName();
+            integerTimestamps = Schema.usesIntegerTimestamps(connection);
         }
     }
 
@@ -191,7 +193,7 @@ public final class ActionDatabase implements AutoCloseable {
                     ResourceLocation world = record.world() == null ? Level.OVERWORLD.location() : record.world();
                     BlockPos pos = record.position();
                     Integer player = record.sourceProfile() == null ? null : tx.player(record.sourceProfile(), false);
-                    tx.bind(statement, sql, tx.store(Lookup.ACTION, record.identifier()), TIME.format(record.timestamp()),
+                    tx.bind(statement, sql, tx.store(Lookup.ACTION, record.identifier()), encodeTime(record.timestamp()),
                             pos.getX(), pos.getY(), pos.getZ(), tx.store(Lookup.WORLD, world.toString()),
                             tx.store(Lookup.OBJECT, record.object().toString()),
                             tx.store(Lookup.OBJECT, record.oldObject().toString()),
@@ -257,6 +259,29 @@ public final class ActionDatabase implements AutoCloseable {
             Where where = tx.filter(params);
             return tx.update("DELETE FROM actions WHERE id IN (SELECT a.id FROM actions a" + where.sql() + ")",
                     where.arguments.toArray());
+        }).thenCompose(deleted -> {
+            if (!sqlite || deleted <= 0) {
+                return CompletableFuture.completedFuture(deleted);
+            }
+            return optimize().handle((ignored, error) -> {
+                if (error != null) {
+                    LOGGER.warn("Could not optimize SculkProtect database after purge", error);
+                }
+                return deleted;
+            });
+        });
+    }
+
+    public CompletableFuture<Void> optimize() {
+        if (!sqlite) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return submit(writerExecutor, false, true, tx -> {
+            try (Statement statement = tx.connection.createStatement()) {
+                statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+                statement.execute("VACUUM");
+            }
+            return null;
         });
     }
 
@@ -280,7 +305,7 @@ public final class ActionDatabase implements AutoCloseable {
                 while (rows.next()) {
                     result.add(new PlayerRecord(
                             new GameProfile(uuid(rows.getBytes(1)), rows.getString(2)),
-                            instant(rows.getString(3)), instant(rows.getString(4))));
+                            instant(rows.getObject(3)), instant(rows.getObject(4))));
                 }
                 return List.copyOf(result);
             }, where.arguments.toArray());
@@ -384,14 +409,15 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     private <T> CompletableFuture<T> submitWrite(TransactionWork<T> work) {
-        return submit(writerExecutor, false, work);
+        return submit(writerExecutor, false, false, work);
     }
 
     private <T> CompletableFuture<T> submitRead(TransactionWork<T> work) {
-        return submit(readerExecutor, true, work);
+        return submit(readerExecutor, true, false, work);
     }
 
-    private <T> CompletableFuture<T> submit(ExecutorService targetExecutor, boolean readOnly, TransactionWork<T> work) {
+    private <T> CompletableFuture<T> submit(ExecutorService targetExecutor, boolean readOnly, boolean autoCommit,
+                                            TransactionWork<T> work) {
         CompletableFuture<T> result = new CompletableFuture<>();
         pending.add(result);
         result.whenComplete((value, error) -> pending.remove(result));
@@ -399,7 +425,7 @@ public final class ActionDatabase implements AutoCloseable {
             targetExecutor.execute(() -> {
                 try {
                     if (!result.isDone()) {
-                        result.complete(run(work, readOnly));
+                        result.complete(run(work, readOnly, autoCommit));
                     }
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
@@ -414,7 +440,8 @@ public final class ActionDatabase implements AutoCloseable {
         return result;
     }
 
-    private <T> T run(TransactionWork<T> work, boolean readOnly) throws SQLException, InterruptedException {
+    private <T> T run(TransactionWork<T> work, boolean readOnly, boolean autoCommit)
+            throws SQLException, InterruptedException {
         for (int attempt = 1; ; attempt++) {
             if (!readOnly) {
                 while (!closed && !saveAllowed.getAsBoolean()) {
@@ -427,7 +454,7 @@ public final class ActionDatabase implements AutoCloseable {
             Connection connection = null;
             try {
                 connection = borrowConnection(readOnly);
-                boolean transactional = !readOnly || !sqlite;
+                boolean transactional = !autoCommit && (!readOnly || !sqlite);
                 connection.setAutoCommit(!transactional);
                 Transaction tx = new Transaction(connection);
                 T result;
@@ -515,7 +542,7 @@ public final class ActionDatabase implements AutoCloseable {
             UUID uuid = profile.getId();
             Integer id = find(Lookup.PLAYER, uuid);
             if (id == null || join) {
-                String now = TIME.format(Instant.now());
+                Object now = encodeTime(Instant.now());
                 if (id == null) {
                     id = insert("INSERT INTO players (player_id, player_name, first_join, last_join) VALUES (?, ?, ?, ?)",
                             uuidBytes(uuid), profile.getName(), now, now);
@@ -535,10 +562,10 @@ public final class ActionDatabase implements AutoCloseable {
                         box.minX(), box.maxX(), box.minY(), box.maxY(), box.minZ(), box.maxZ());
             }
             if (params.before() != null) {
-                where.add("a.time <= ?", TIME.format(params.before()));
+                where.add("a.time <= ?", encodeTime(params.before()));
             }
             if (params.after() != null) {
-                where.add("a.time >= ?", TIME.format(params.after()));
+                where.add("a.time >= ?", encodeTime(params.after()));
             }
             if (params.rolledBack() != null) {
                 where.add("a.rolled_back = ?", params.rolledBack());
@@ -619,7 +646,7 @@ public final class ActionDatabase implements AutoCloseable {
                 byte[] player = rows.getBytes("player_uuid");
                 GameProfile profile = player == null ? null : new GameProfile(uuid(player), rows.getString("player_name"));
                 records.add(new ActionRecord(
-                        rows.getInt("id"), identifier, instant(rows.getString("time")),
+                        rows.getInt("id"), identifier, instant(rows.getObject("time")),
                         new BlockPos(rows.getInt("x"), rows.getInt("y"), rows.getInt("z")),
                         new ResourceLocation(rows.getString("dimension")),
                         new ResourceLocation(rows.getString("current_object")),
@@ -688,8 +715,20 @@ public final class ActionDatabase implements AutoCloseable {
                 && box.maxX() == Integer.MAX_VALUE && box.maxY() == Integer.MAX_VALUE && box.maxZ() == Integer.MAX_VALUE;
     }
 
-    private static Instant instant(String time) {
-        return LocalDateTime.parse(time, STORED_TIME).toInstant(ZoneOffset.UTC);
+    private Object encodeTime(Instant instant) {
+        return integerTimestamps ? instant.toEpochMilli() : TIME.format(instant);
+    }
+
+    private static Instant instant(Object raw) {
+        if (raw instanceof Number number) {
+            return Instant.ofEpochMilli(number.longValue());
+        }
+        String text = String.valueOf(raw);
+        try {
+            return Instant.ofEpochMilli(Long.parseLong(text));
+        } catch (NumberFormatException notEpoch) {
+            return LocalDateTime.parse(text, STORED_TIME).toInstant(ZoneOffset.UTC);
+        }
     }
 
     private static byte[] uuidBytes(UUID uuid) {
