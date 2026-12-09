@@ -17,6 +17,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.hook.Capture;
 import net.sculknet.sculkprotect.hook.InventoryHooks;
+import net.sculknet.sculkprotect.hook.InventoryKey;
 import net.sculknet.sculkprotect.hook.InventoryMenuState;
 import net.sculknet.sculkprotect.hook.InventorySlotState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -79,17 +80,15 @@ abstract class AbstractContainerMenuMixin implements InventoryMenuState {
         if (sculkprotect$position == null || !(player.level() instanceof ServerLevel world) || !Capture.active()) return;
         for (Map.Entry<InventoryKey, Integer> entry : sculkprotect$totals.entrySet()) {
             int amount = entry.getValue();
-            int max = entry.getKey().item.getMaxStackSize();
+            int max = entry.getKey().item().getMaxStackSize();
             while (amount != 0) {
                 int count = Math.min(Math.abs(amount), max);
-                ItemStack stack = new ItemStack(entry.getKey().item, count);
-                if (entry.getKey().tag != null) stack.setTag(entry.getKey().tag.copy());
+                ItemStack stack = new ItemStack(entry.getKey().item(), count);
+                if (entry.getKey().tag() != null) stack.setTag(entry.getKey().tag().copy());
                 if (amount > 0) ActionEvents.ITEM_INSERT.invoker().record(world, sculkprotect$position, stack, "player", sculkprotect$player);
                 else ActionEvents.ITEM_REMOVE.invoker().record(world, sculkprotect$position, stack, "player", sculkprotect$player);
                 amount += amount > 0 ? -count : count;
             }
         }
     }
-
-    @Unique private record InventoryKey(net.minecraft.world.item.Item item, CompoundTag tag) { }
 }
