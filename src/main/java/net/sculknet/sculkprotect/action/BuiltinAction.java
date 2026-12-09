@@ -39,12 +39,15 @@ public enum BuiltinAction implements ActionType {
     ITEM_REMOVE("item-remove"),
     ITEM_PICK_UP("item-pick-up"),
     ITEM_DROP("item-drop"),
+    ENTITY_SPAWN("entity-spawn"),
     ENTITY_KILL("entity-kill"),
     ENTITY_CHANGE("entity-change"),
     ENTITY_MOUNT("entity-mount"),
     ENTITY_DISMOUNT("entity-dismount"),
     PLAYER_JOIN("player-join"),
-    PLAYER_QUIT("player-quit");
+    PLAYER_QUIT("player-quit"),
+    PLAYER_CHAT("player-chat"),
+    PLAYER_COMMAND("player-command");
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private final String identifier;
@@ -79,9 +82,10 @@ public enum BuiltinAction implements ActionType {
                     case BLOCK_BREAK, BLOCK_PLACE, BLOCK_CHANGE -> changeBlock(record, world, restore);
                     case ITEM_INSERT, ITEM_REMOVE -> changeInventory(record, world, (this == ITEM_INSERT) == restore);
                     case ITEM_PICK_UP, ITEM_DROP -> changeItemEntity(record, world, restore);
-                    case ENTITY_KILL -> reverseKill(record, world, restore);
+                    case ENTITY_KILL -> reverseEntity(record, world, restore, true);
+                    case ENTITY_SPAWN -> reverseEntity(record, world, !restore, false);
                     case ENTITY_CHANGE -> loadEntity(record, world, restore);
-                    case ENTITY_MOUNT, ENTITY_DISMOUNT, PLAYER_JOIN, PLAYER_QUIT -> false;
+                    case ENTITY_MOUNT, ENTITY_DISMOUNT, PLAYER_JOIN, PLAYER_QUIT, PLAYER_CHAT, PLAYER_COMMAND -> false;
                 };
             } catch (CommandSyntaxException | RuntimeException error) {
                 LOGGER.warn("Could not reverse action {} ({})", record.id(), identifier, error);
@@ -155,7 +159,7 @@ public enum BuiltinAction implements ActionType {
         return item != null && world.addFreshEntity(item);
     }
 
-    private static boolean reverseKill(ActionRecord record, ServerLevel world, boolean restore)
+    private static boolean reverseEntity(ActionRecord record, ServerLevel world, boolean remove, boolean revive)
             throws CommandSyntaxException {
         CompoundTag snapshot = parse(record.extraData());
         UUID uuid = uuid(snapshot);
@@ -164,13 +168,13 @@ public enum BuiltinAction implements ActionType {
             return false;
         }
         Entity existing = world.getEntity(uuid);
-        if (restore) {
+        if (remove) {
             return discard(existing, type);
         }
         if (existing != null) {
             return false;
         }
-        Entity entity = revived(type, world, snapshot);
+        Entity entity = revive ? revived(type, world, snapshot) : create(type, world, snapshot);
         return entity != null && world.addFreshEntity(entity);
     }
 
@@ -252,9 +256,10 @@ public enum BuiltinAction implements ActionType {
                         sink.item(world, record.position(), stack, (this == ITEM_INSERT) == restore);
                     }
                 }
-                case ENTITY_KILL -> {
+                case ENTITY_KILL, ENTITY_SPAWN -> {
                     if (world == player.serverLevel()) {
-                        previewKill(record, world, restore, sink);
+                        boolean kill = this == ENTITY_KILL;
+                        previewEntity(record, world, kill == restore, kill, sink);
                     }
                 }
                 default -> { }
@@ -264,15 +269,21 @@ public enum BuiltinAction implements ActionType {
         }
     }
 
-    private static void previewKill(ActionRecord record, ServerLevel world, boolean restore, PreviewSink sink)
+    private static void previewEntity(ActionRecord record, ServerLevel world, boolean remove, boolean revive,
+                                      PreviewSink sink)
             throws CommandSyntaxException {
         CompoundTag snapshot = parse(record.extraData());
         UUID uuid = uuid(snapshot);
         EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(record.object()).orElse(null);
         if (uuid != null && type != null && type != EntityType.PLAYER) {
-            Entity entity = restore ? world.getEntity(uuid) : revived(type, world, snapshot);
+            Entity entity = world.getEntity(uuid);
+            if (!remove && entity == null) {
+                entity = revive ? revived(type, world, snapshot) : create(type, world, snapshot);
+            } else if (!remove) {
+                return;
+            }
             if (entity != null && entity.getType() == type) {
-                sink.entity(entity, !restore);
+                sink.entity(entity, !remove);
             }
         }
     }

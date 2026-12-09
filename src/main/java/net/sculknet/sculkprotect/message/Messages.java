@@ -112,6 +112,15 @@ public final class Messages {
         if ("player-join".equals(record.identifier()) || "player-quit".equals(record.identifier())) {
             return text(viewer, "text.sculkprotect.session.server").withStyle(style("secondaryVariant"));
         }
+        if ("player-chat".equals(record.identifier()) || "player-command".equals(record.identifier())) {
+            String full = record.extraData() == null ? "" : record.extraData();
+            String line = full.replace('\n', ' ').replace('\r', ' ');
+            if (line.codePointCount(0, line.length()) > 80) {
+                line = line.substring(0, line.offsetByCodePoints(0, 80)) + "…";
+            }
+            return Component.literal(line).withStyle(style("secondaryVariant").withHoverEvent(
+                    new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(full))));
+        }
         if (record.identifier().startsWith("item-") && stack != null && !stack.isEmpty()) {
             return Component.literal(stack.getCount() + " ").append(stack.getHoverName())
                     .withStyle(style("secondaryVariant").withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM,

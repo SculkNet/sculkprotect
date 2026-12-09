@@ -27,6 +27,12 @@ dependencies {
     include("com.moandjiezana.toml:toml4j:0.7.2")
     implementation("org.xerial:sqlite-jdbc:3.50.3.0")
     include("org.xerial:sqlite-jdbc:3.50.3.0")
+    implementation("com.zaxxer:HikariCP:5.1.0")
+    include("com.zaxxer:HikariCP:5.1.0")
+    implementation("org.mariadb.jdbc:mariadb-java-client:3.5.3")
+    include("org.mariadb.jdbc:mariadb-java-client:3.5.3")
+    implementation("org.postgresql:postgresql:42.7.5")
+    include("org.postgresql:postgresql:42.7.5")
     modImplementation("me.lucko:fabric-permissions-api:0.3.1") {
         exclude(group = "net.fabricmc.fabric-api")
     }

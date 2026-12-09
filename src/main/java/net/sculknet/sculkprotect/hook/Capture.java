@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.sculknet.sculkprotect.api.ActionRecord;
+import net.sculknet.sculkprotect.config.SculkProtectConfig;
 import net.sculknet.sculkprotect.queue.ActionQueue;
 import net.sculknet.sculkprotect.util.SerializationHelper;
 
@@ -24,10 +25,13 @@ public final class Capture {
     private static final ResourceLocation AIR = new ResourceLocation("minecraft", "air");
     private static Supplier<ActionQueue> queue = () -> null;
 
+    private static SculkProtectConfig config;
+
     private Capture() {
     }
 
-    public static void register(Supplier<ActionQueue> activeQueue) {
+    public static void register(Supplier<ActionQueue> activeQueue, SculkProtectConfig settings) {
+        config = settings;
         queue = activeQueue;
     }
 
@@ -101,6 +105,30 @@ public final class Capture {
         if (player.level() instanceof ServerLevel world) {
             ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(player.getType());
             emit(type, world, player.blockPosition(), id, AIR, null, null, "player", profile(player), null);
+        }
+    }
+
+    public static void chat(ServerPlayer player, String message) {
+        if (active() && config.values().actions().logChat()) {
+            playerText("player-chat", player, message);
+        }
+    }
+
+    public static void command(ServerPlayer player, String command) {
+        if (active() && config.values().actions().logCommands()) {
+            playerText("player-command", player, command);
+        }
+    }
+
+    private static void playerText(String type, ServerPlayer player, String text) {
+        emit(type, player.serverLevel(), player.blockPosition(), BuiltInRegistries.ENTITY_TYPE.getKey(player.getType()),
+                AIR, null, null, "player", profile(player), text);
+    }
+
+    public static void entitySpawn(ServerLevel world, Entity entity, String source, GameProfile player) {
+        if (active() && config.values().actions().logEntitySpawns()) {
+            emit("entity-spawn", world, entity.blockPosition(), BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()),
+                    AIR, null, null, source, player, text(snapshot(entity)));
         }
     }
 

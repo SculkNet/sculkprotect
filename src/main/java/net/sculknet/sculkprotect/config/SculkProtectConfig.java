@@ -94,6 +94,13 @@ public final class SculkProtectConfig {
         }
     }
 
+    public synchronized void forceReload() throws IOException {
+        String text = Files.readString(file);
+        load(text);
+        previousText = text;
+        lastCheck = System.nanoTime();
+    }
+
     public <T> T extensionValue(ConfigSpec<T> spec) {
         values();
         String override = override(spec.key());
@@ -425,8 +432,20 @@ public final class SculkProtectConfig {
 
     private Values parse(Toml next) {
         Settings settings = new Settings(next);
+        String type = settings.string("database.type");
+        if (!Set.of("sqlite", "mysql", "mariadb", "postgresql").contains(type)) {
+            throw invalid("database.type", "expected sqlite, mysql, mariadb or postgresql");
+        }
         return new Values(
                 new Database(
+                        type,
+                        settings.string("database.host"),
+                        (int) settings.integer("database.port", 1, 65535),
+                        settings.string("database.database"),
+                        settings.string("database.username"),
+                        settings.string("database.password"),
+                        settings.string("database.properties"),
+                        (int) settings.integer("database.maxPoolSize", 1, 64),
                         settings.integer("database.queueTimeoutMin", 0, Long.MAX_VALUE),
                         settings.integer("database.queueCheckDelaySec", 1, Long.MAX_VALUE),
                         settings.integer("database.autoPurgeDays", Integer.MIN_VALUE),
@@ -441,6 +460,9 @@ public final class SculkProtectConfig {
                         settings.zone("search.timeZone"),
                         settings.integer("search.maxRange", 0)),
                 new Actions(
+                        settings.bool("actions.logChat"),
+                        settings.bool("actions.logCommands"),
+                        settings.bool("actions.logEntitySpawns"),
                         settings.list("actions.typeBlacklist", Function.identity()),
                         settings.list("actions.worldBlacklist", ResourceLocation::new),
                         settings.list("actions.objectBlacklist", ResourceLocation::new),
@@ -564,14 +586,16 @@ public final class SculkProtectConfig {
     public record Values(Database database, Search search, Actions actions, Colors colors, boolean networking) {
     }
 
-    public record Database(long queueTimeoutMin, long queueCheckDelaySec, int autoPurgeDays, int batchSize,
+    public record Database(String type, String host, int port, String database, String username,
+                           String password, String properties, int maxPoolSize, long queueTimeoutMin, long queueCheckDelaySec, int autoPurgeDays, int batchSize,
                            int batchDelay, Path location, boolean updateSchema, boolean logSQL) {
     }
 
     public record Search(int pageSize, int purgePermissionLevel, ZoneId timeZone, int maxRange) {
     }
 
-    public record Actions(Set<String> typeBlacklist, Set<ResourceLocation> worldBlacklist,
+    public record Actions(boolean logChat, boolean logCommands, boolean logEntitySpawns,
+                          Set<String> typeBlacklist, Set<ResourceLocation> worldBlacklist,
                           Set<ResourceLocation> objectBlacklist, Set<String> sourceBlacklist) {
     }
 

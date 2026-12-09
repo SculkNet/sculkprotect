@@ -58,9 +58,14 @@ public final class ReversalService {
      */
     public CompletableFuture<List<ActionRecord>> reverse(CommandSourceStack source, SearchParams params,
                                                          boolean restore, boolean announce) {
+        return reverse(source, params, restore, announce, Set.of());
+    }
+
+    public CompletableFuture<List<ActionRecord>> reverse(CommandSourceStack source, SearchParams params,
+                                                         boolean restore, boolean announce, Set<Integer> ids) {
         Objects.requireNonNull(params);
         boolean feedback = source != null && announce;
-        CompletableFuture<List<ActionRecord>> result = admit(source, params, restore, feedback);
+        CompletableFuture<List<ActionRecord>> result = admit(source, params, restore, feedback, Set.copyOf(ids));
         if (feedback) {
             reportFailure(source, result);
         }
@@ -133,14 +138,14 @@ public final class ReversalService {
     }
 
     private CompletableFuture<List<ActionRecord>> admit(CommandSourceStack source, SearchParams params,
-                                                        boolean restore, boolean feedback) {
+                                                        boolean restore, boolean feedback, Set<Integer> ids) {
         PendingReversal job;
         CompletableFuture<?> previous;
         synchronized (lock) {
             if (session == null) {
                 return CompletableFuture.failedFuture(new IllegalStateException("The SculkProtect database is not open"));
             }
-            job = new PendingReversal(session, source, params, restore, feedback);
+            job = new PendingReversal(session, source, params, restore, feedback, ids);
             previous = reversalTail;
             reversalTail = job.result;
             unfinished.add(job);
@@ -180,7 +185,7 @@ public final class ReversalService {
                 return;
             }
         }
-        job.session.database().selectReversal(job.params, job.restore).whenComplete((records, error) -> {
+        job.session.database().selectReversal(job.params, job.restore, job.ids).whenComplete((records, error) -> {
             if (error != null) {
                 job.result.completeExceptionally(error);
                 return;
@@ -367,6 +372,7 @@ public final class ReversalService {
         final SearchParams params;
         final boolean restore;
         final boolean feedback;
+        final Set<Integer> ids;
         final CompletableFuture<List<ActionRecord>> result = new CompletableFuture<>();
         final List<ActionRecord> applied = new ArrayList<>();
         final Map<String, Integer> failed = new HashMap<>();
@@ -376,12 +382,13 @@ public final class ReversalService {
         int index;
 
         PendingReversal(Session session, CommandSourceStack source, SearchParams params,
-                        boolean restore, boolean feedback) {
+                        boolean restore, boolean feedback, Set<Integer> ids) {
             this.session = session;
             this.source = source;
             this.params = params;
             this.restore = restore;
             this.feedback = feedback;
+            this.ids = ids;
         }
 
         boolean fullyAttempted() {

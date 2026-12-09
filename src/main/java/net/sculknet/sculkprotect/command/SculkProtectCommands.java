@@ -12,6 +12,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,6 +68,8 @@ public final class SculkProtectCommands {
     private final PreviewService previews;
     private final Set<UUID> inspecting = ConcurrentHashMap.newKeySet();
     private final Map<String, SearchParams> cachedSearch = new ConcurrentHashMap<>();
+    private Map<String, LastReversal> lastReversals = new ConcurrentHashMap<>();
+    private long reversalSequence;
     private ResultOutput networkOutput = (player, result) -> false;
 
     public SculkProtectCommands(SculkProtectRuntime runtime, Messages messages, QueryParser queries, PreviewService previews) {
@@ -86,6 +89,7 @@ public final class SculkProtectCommands {
     public void clear() {
         inspecting.clear();
         cachedSearch.clear();
+        lastReversals = new ConcurrentHashMap<>();
     }
 
     public void setNetworkOutput(ResultOutput output) {
@@ -119,6 +123,8 @@ public final class SculkProtectCommands {
                 .then(Commands.literal("apply").executes(context -> previewEnd(context.getSource(), true)))
                 .then(Commands.literal("cancel").executes(context -> previewEnd(context.getSource(), false))), "pv");
         root.then(protectedCommand("restore", "rollback", 3).then(query((source, params) -> reverseCommand(source, params, true))));
+        root.then(protectedCommand("undo", "rollback", 3).executes(context -> undo(context.getSource())));
+        root.then(protectedCommand("reload", "reload", 3).executes(context -> reload(context.getSource())));
         root.then(protectedCommand("status", "status", 3).executes(context -> status(context.getSource())));
         root.then(protectedCommand("tp", "tp", 3).then(Commands.argument("world", DimensionArgument.dimension())
                 .then(Commands.argument("location", BlockPosArgument.blockPos()).executes(this::teleport))));
@@ -280,8 +286,53 @@ public final class SculkProtectCommands {
 
     private int reverseCommand(CommandSourceStack source, SearchParams params, boolean restore) throws CommandSyntaxException {
         queries.checkSpecificity(source, params);
-        runtime.reversals().reverse(source, params, restore, true);
+        reverse(source, params, restore, true);
         return 1;
+    }
+
+    public CompletableFuture<List<ActionRecord>> reverse(CommandSourceStack source, SearchParams params,
+                                                         boolean restore, boolean announce) {
+        return reverse(source, params, restore, announce, Set.of());
+    }
+
+    private CompletableFuture<List<ActionRecord>> reverse(CommandSourceStack source, SearchParams params,
+                                                          boolean restore, boolean announce, Set<Integer> ids) {
+        Map<String, LastReversal> history = lastReversals;
+        String name = source.getTextName();
+        long sequence = ++reversalSequence;
+        return runtime.reversals().reverse(source, params, restore, announce, ids).thenApply(records -> {
+            if (!records.isEmpty()) {
+                Set<Integer> applied = records.stream().map(ActionRecord::id).collect(Collectors.toUnmodifiableSet());
+                LastReversal entry = new LastReversal(params, restore, sequence, applied);
+                history.merge(name, entry, (previous, next) -> previous.sequence() > next.sequence() ? previous : next);
+            }
+            return records;
+        });
+    }
+
+    private int undo(CommandSourceStack source) {
+        LastReversal last = lastReversals.get(source.getTextName());
+        if (last == null) {
+            failure(source, "error.sculkprotect.no_undo");
+            return -1;
+        }
+        reverse(source, last.params(), !last.restore(), true, last.ids());
+        return 1;
+    }
+
+    private int reload(CommandSourceStack source) {
+        try {
+            runtime.reload();
+            feedback(source, "text.sculkprotect.reload.complete", false);
+            return 1;
+        } catch (IOException | RuntimeException error) {
+            LOGGER.warn("Could not reload SculkProtect", error);
+            failure(source, "error.sculkprotect.reload.failed");
+            return -1;
+        }
+    }
+
+    private record LastReversal(SearchParams params, boolean restore, long sequence, Set<Integer> ids) {
     }
 
     private int preview(CommandSourceStack source, SearchParams params, boolean restore) throws CommandSyntaxException {
@@ -298,7 +349,7 @@ public final class SculkProtectCommands {
         if (apply) {
             PreviewService.Pending preview = previews.takeForApply(player);
             if (preview != null) {
-                runtime.reversals().reverse(source, preview.params(), preview.restore(), true);
+                reverse(source, preview.params(), preview.restore(), true);
                 return 1;
             }
         } else if (previews.cancel(player)) return 1;

@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -235,7 +236,11 @@ public final class ActionDatabase implements AutoCloseable {
     }
 
     public CompletableFuture<List<ActionRecord>> selectReversal(SearchParams params, boolean restore) {
-        return submitRead(tx -> tx.selectReversal(params, restore));
+        return selectReversal(params, restore, Set.of());
+    }
+
+    public CompletableFuture<List<ActionRecord>> selectReversal(SearchParams params, boolean restore, Set<Integer> ids) {
+        return submitRead(tx -> tx.selectReversal(params, restore, ids));
     }
 
     public CompletableFuture<Void> setRolledBack(Collection<Integer> ids, boolean rolledBack) {
@@ -249,7 +254,7 @@ public final class ActionDatabase implements AutoCloseable {
     public CompletableFuture<Integer> purge(SearchParams params) {
         return submitWrite(tx -> {
             Where where = tx.filter(params);
-            return tx.update("DELETE FROM actions WHERE id IN (SELECT a.id FROM actions a" + where.sql() + ")",
+            return tx.update("DELETE FROM actions" + where.sql().replace("a.", "actions."),
                     where.arguments.toArray());
         }).thenCompose(deleted -> {
             if (!sqlite || deleted <= 0) {
@@ -341,6 +346,13 @@ public final class ActionDatabase implements AutoCloseable {
             closeQuietly(connection);
         }
         openConnections.clear();
+        if (source instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception error) {
+                LOGGER.warn("Could not close the SculkProtect data source", error);
+            }
+        }
     }
 
     private Connection openConnection(boolean readOnly) throws SQLException {
@@ -636,7 +648,21 @@ public final class ActionDatabase implements AutoCloseable {
             }, where.arguments.toArray());
         }
 
-        private List<ActionRecord> selectReversal(SearchParams params, boolean restore) throws SQLException {
+        private List<ActionRecord> selectReversal(SearchParams params, boolean restore, Set<Integer> ids)
+                throws SQLException {
+            if (!ids.isEmpty()) {
+                List<Integer> sorted = ids.stream()
+                        .sorted(restore ? Comparator.naturalOrder() : Comparator.reverseOrder()).toList();
+                List<ActionRecord> records = new ArrayList<>();
+                for (int start = 0; start < sorted.size(); start += 500) {
+                    List<Integer> batch = sorted.subList(start, Math.min(start + 500, sorted.size()));
+                    Where where = new Where();
+                    where.add("a.id IN (" + placeholders(batch.size()) + ")", batch.toArray());
+                    where.add("a.rolled_back = ?", restore);
+                    records.addAll(actions(where, restore ? " ORDER BY a.id ASC" : " ORDER BY a.id DESC"));
+                }
+                return List.copyOf(records);
+            }
             Where where = filter(params);
             where.add("a.rolled_back = ?", restore);
             return actions(where, restore ? " ORDER BY a.id ASC" : " ORDER BY a.id DESC");

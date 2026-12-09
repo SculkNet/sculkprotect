@@ -209,7 +209,7 @@ public final class SculkProtectNetwork {
             SearchParams params = queries.parse(source, buf.readUtf());
             queries.checkSpecificity(source, params);
             response(player, ROLLBACK, EXECUTING);
-            runtime.reversals().reverse(source, params, restore, false)
+            commands.reverse(source, params, restore, false)
                     .whenComplete((ignored, error) -> player.getServer().execute(() -> {
                         if (error != null) LOGGER.warn("Network reversal failed", error);
                         response(player, ROLLBACK, error == null ? COMPLETE : ERROR);

@@ -1,6 +1,7 @@
 package net.sculknet.sculkprotect.core;
 
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.Set;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,6 +26,7 @@ import net.sculknet.sculkprotect.command.QueryParser;
 import net.sculknet.sculkprotect.api.SearchParams;
 import net.sculknet.sculkprotect.config.SculkProtectConfig;
 import net.sculknet.sculkprotect.database.ActionDatabase;
+import net.sculknet.sculkprotect.database.BuiltinDataSource;
 import net.sculknet.sculkprotect.queue.ActionQueue;
 import net.sculknet.sculkprotect.hook.Capture;
 import net.sculknet.sculkprotect.message.Messages;
@@ -71,7 +74,9 @@ public final class SculkProtectRuntime {
         extensions.discover();
         config.writeExtensionDefaults(extensions.configSpecs());
         commands.register();
-        Capture.register(this::queue);
+        Capture.register(this::queue, config);
+        ServerMessageEvents.CHAT_MESSAGE.register((message, player, parameters) ->
+                Capture.chat(player, message.signedContent()));
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, entity) -> {
             if (world instanceof ServerLevel level && player instanceof ServerPlayer serverPlayer && Capture.active()) {
                 Capture.block("block-break", level, pos, state, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
@@ -117,11 +122,15 @@ public final class SculkProtectRuntime {
         saveAllowed = false;
         SculkProtectConfig.Database settings = config.values().database();
         Path directory = settings.location() == null ? server.getWorldPath(LevelResource.ROOT) : settings.location();
-        ActionDatabase active = new ActionDatabase(extensions.selectDataSource(directory), directory, () -> saveAllowed,
+        var source = extensions.selectDataSource(directory);
+        if (source == null) {
+            source = BuiltinDataSource.create(settings);
+        }
+        ActionDatabase active = new ActionDatabase(source, directory, () -> saveAllowed,
                 () -> config.values().database().logSQL(), actions::contains);
         try {
             active.open(settings.updateSchema());
-        } catch (SQLException error) {
+        } catch (SQLException | RuntimeException error) {
             active.close();
             throw new IllegalStateException("Could not open the SculkProtect database at " + directory, error);
         }
@@ -196,6 +205,15 @@ public final class SculkProtectRuntime {
     /** The API instance for {@link net.sculknet.sculkprotect.SculkProtect#getApi()}, or null before initialization. */
     public static SculkProtectApi publicApi() {
         return publicApi;
+    }
+
+    public void reload() throws IOException {
+        config.forceReload();
+        if (config.values().networking()) {
+            network.register();
+        } else {
+            network.unregister();
+        }
     }
 
     public SculkProtectConfig config() {

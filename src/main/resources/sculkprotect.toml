@@ -1,4 +1,15 @@
 [database]
+# Changes to the database connection take effect at server restart.
+type = "sqlite"
+host = "localhost"
+# PostgreSQL usually listens on port 5432.
+port = 3306
+database = "sculkprotect"
+username = ""
+password = ""
+# JDBC URL parameters, for example sslMode=verify-full for MySQL or MariaDB with trusted TLS.
+properties = ""
+maxPoolSize = 4
 queueTimeoutMin = 5
 queueCheckDelaySec = 10
 autoPurgeDays = -1
@@ -15,6 +26,9 @@ timeZone = "UTC"
 maxRange = 100
 
 [actions]
+logChat = true
+logCommands = true
+logEntitySpawns = false
 typeBlacklist = []
 worldBlacklist = []
 objectBlacklist = []

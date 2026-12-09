@@ -1,4 +1,10 @@
 {
+  "error.sculkprotect.no_undo": "There is no rollback or restore to undo.",
+  "error.sculkprotect.reload.failed": "Could not reload SculkProtect. See the server log for details.",
+  "text.sculkprotect.reload.complete": "SculkProtect configuration reloaded.",
+  "text.sculkprotect.action.player-chat": "said",
+  "text.sculkprotect.action.player-command": "ran",
+  "text.sculkprotect.action.entity-spawn": "spawned",
   "text.sculkprotect.header.search.pos": "--- Records near %s ---",
   "text.sculkprotect.header.search": "------ Record search ------",
   "text.sculkprotect.header.status": "SculkProtect status",
