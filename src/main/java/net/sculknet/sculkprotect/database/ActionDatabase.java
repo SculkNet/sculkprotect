@@ -443,49 +443,70 @@ public final class ActionDatabase implements AutoCloseable {
     private <T> T run(TransactionWork<T> work, boolean readOnly, boolean autoCommit)
             throws SQLException, InterruptedException {
         for (int attempt = 1; ; attempt++) {
-            if (!readOnly) {
-                while (!closed && !saveAllowed.getAsBoolean()) {
-                    Thread.sleep(1000);
-                }
-            }
-            if (closed) {
-                throw new InterruptedException("Database is closed");
-            }
-            Connection connection = null;
+            awaitWritable(readOnly);
             try {
-                connection = borrowConnection(readOnly);
-                boolean transactional = !autoCommit && (!readOnly || !sqlite);
-                connection.setAutoCommit(!transactional);
-                Transaction tx = new Transaction(connection);
-                T result;
-                try {
-                    result = work.run(tx);
-                    if (transactional) {
-                        connection.commit();
-                    }
-                } catch (SQLException | RuntimeException error) {
-                    if (transactional) {
-                        try {
-                            connection.rollback();
-                        } catch (SQLException rollbackError) {
-                            error.addSuppressed(rollbackError);
-                        }
-                    }
-                    throw error;
-                }
-                tx.staged.forEach((key, rows) -> cache.get(key).putAll(rows));
-                return result;
+                return executeAttempt(work, readOnly, autoCommit);
             } catch (SQLException error) {
-                discardPersistentConnection(connection);
                 if (attempt >= 10 || closed) {
                     throw error;
                 }
-            } finally {
-                if (!sqlite && connection != null) {
-                    closeQuietly(connection);
-                }
             }
             Thread.sleep(Math.min(300_000, 1000L << (attempt - 1)));
+        }
+    }
+
+    private void awaitWritable(boolean readOnly) throws InterruptedException {
+        if (!readOnly) {
+            while (!closed && !saveAllowed.getAsBoolean()) {
+                Thread.sleep(1000);
+            }
+        }
+        if (closed) {
+            throw new InterruptedException("Database is closed");
+        }
+    }
+
+    private <T> T executeAttempt(TransactionWork<T> work, boolean readOnly, boolean autoCommit) throws SQLException {
+        Connection connection = null;
+        try {
+            connection = borrowConnection(readOnly);
+            boolean transactional = !autoCommit && (!readOnly || !sqlite);
+            connection.setAutoCommit(!transactional);
+            Transaction tx = new Transaction(connection);
+            T result = runInTransaction(connection, tx, work, transactional);
+            tx.staged.forEach((key, rows) -> cache.get(key).putAll(rows));
+            return result;
+        } catch (SQLException error) {
+            discardPersistentConnection(connection);
+            throw error;
+        } finally {
+            if (!sqlite && connection != null) {
+                closeQuietly(connection);
+            }
+        }
+    }
+
+    private static <T> T runInTransaction(Connection connection, Transaction tx, TransactionWork<T> work,
+                                          boolean transactional) throws SQLException {
+        try {
+            T result = work.run(tx);
+            if (transactional) {
+                connection.commit();
+            }
+            return result;
+        } catch (SQLException | RuntimeException error) {
+            if (transactional) {
+                rollbackQuietly(connection, error);
+            }
+            throw error;
+        }
+    }
+
+    private static void rollbackQuietly(Connection connection, Throwable primary) {
+        try {
+            connection.rollback();
+        } catch (SQLException rollbackError) {
+            primary.addSuppressed(rollbackError);
         }
     }
 
