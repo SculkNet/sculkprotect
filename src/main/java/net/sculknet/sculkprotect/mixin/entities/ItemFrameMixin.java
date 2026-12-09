@@ -65,12 +65,4 @@ public abstract class ItemFrameMixin {
             Capture.killed(world, self.blockPosition(), self, source);
         }
     }
-
-    @Inject(method = "survives", at = @At("RETURN"))
-    private void sculkprotect$recordSurvivalKill(CallbackInfoReturnable<Boolean> callback) {
-        ItemFrame self = (ItemFrame) (Object) this;
-        if (Capture.active() && !callback.getReturnValue() && self.level() instanceof ServerLevel world) {
-            Capture.killed(world, self.blockPosition(), self, world.damageSources().magic());
-        }
-    }
 }

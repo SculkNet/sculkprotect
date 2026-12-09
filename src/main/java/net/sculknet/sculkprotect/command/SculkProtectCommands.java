@@ -350,6 +350,10 @@ public final class SculkProtectCommands {
         if (input.startsWith("@")) {
             var argument = GameProfileArgument.gameProfile().parse(new StringReader(input));
             Set<UUID> ids = argument.getNames(source).stream().map(GameProfile::getId).collect(Collectors.toUnmodifiableSet());
+            if (ids.isEmpty()) {
+                playerResults(source, List.of());
+                return 1;
+            }
             complete(source, db().players(ids), rows -> playerResults(source, rows));
             return 1;
         }

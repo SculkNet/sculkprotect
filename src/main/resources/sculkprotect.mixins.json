@@ -60,6 +60,7 @@
     "entities.EndCrystalMixin",
     "entities.EvokerEntityWololoGoalMixin",
     "entities.ExplosionMixin",
+    "entities.HangingEntityMixin",
     "entities.ItemEntityMixin",
     "entities.ItemFrameMixin",
     "entities.LivingEntityMixin",

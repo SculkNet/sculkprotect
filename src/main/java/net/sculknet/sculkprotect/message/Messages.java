@@ -109,7 +109,7 @@ public final class Messages {
     }
 
     private MutableComponent objectPart(CommandSourceStack viewer, ActionRecord record, ItemStack stack) {
-        if (record.identifier().startsWith("item-") && stack != null) {
+        if (record.identifier().startsWith("item-") && stack != null && !stack.isEmpty()) {
             return Component.literal(stack.getCount() + " ").append(stack.getHoverName())
                     .withStyle(style("secondaryVariant").withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM,
                             new HoverEvent.ItemStackInfo(stack))));

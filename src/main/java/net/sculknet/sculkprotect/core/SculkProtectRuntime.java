@@ -147,7 +147,11 @@ public final class SculkProtectRuntime {
         ActionQueue actionQueue = queue;
         queue = null;
         if (actionQueue != null) {
-            actionQueue.drain();
+            if (saveAllowed) {
+                actionQueue.drain();
+            } else {
+                actionQueue.stopWithoutDrain();
+            }
         }
         ActionDatabase active = database;
         database = null;

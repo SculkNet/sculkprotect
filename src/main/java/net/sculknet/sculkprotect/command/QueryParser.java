@@ -20,6 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,9 +52,14 @@ public final class QueryParser {
         Instant before = null, after = null;
         Boolean rolled = null;
         StringReader reader = new StringReader(text);
+        boolean parsedAny = false;
         while (reader.canRead()) {
             while (reader.canRead() && reader.peek() == ' ') reader.skip();
-            if (!reader.canRead()) throw INVALID.createWithContext(reader);
+            if (!reader.canRead()) {
+                if (!parsedAny) throw INVALID.createWithContext(reader);
+                break;
+            }
+            parsedAny = true;
             int start = reader.getCursor();
             StringBuilder keyText = new StringBuilder();
             while (reader.canRead() && reader.peek() != ':') {
@@ -89,9 +95,24 @@ public final class QueryParser {
                     case "object" -> {
                         if (value.startsWith("#")) {
                             ResourceLocation id = id(value.substring(1));
-                            var tag = TagKey.create(net.minecraft.core.registries.Registries.BLOCK, id);
-                            var holder = source.getLevel().getServer().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BLOCK).getTag(tag);
-                            if (holder.isPresent()) for (var entry : holder.get()) objects.add(new SearchParams.Filter<>(BuiltInRegistries.BLOCK.getKey(entry.value()), allowed));
+                            var access = source.getLevel().getServer().registryAccess();
+                            boolean matched = false;
+                            var blockTag = access.registryOrThrow(Registries.BLOCK).getTag(TagKey.create(Registries.BLOCK, id));
+                            if (blockTag.isPresent()) {
+                                matched = true;
+                                for (var entry : blockTag.get()) objects.add(new SearchParams.Filter<>(BuiltInRegistries.BLOCK.getKey(entry.value()), allowed));
+                            }
+                            var itemTag = access.registryOrThrow(Registries.ITEM).getTag(TagKey.create(Registries.ITEM, id));
+                            if (itemTag.isPresent()) {
+                                matched = true;
+                                for (var entry : itemTag.get()) objects.add(new SearchParams.Filter<>(BuiltInRegistries.ITEM.getKey(entry.value()), allowed));
+                            }
+                            var entityTag = access.registryOrThrow(Registries.ENTITY_TYPE).getTag(TagKey.create(Registries.ENTITY_TYPE, id));
+                            if (entityTag.isPresent()) {
+                                matched = true;
+                                for (var entry : entityTag.get()) objects.add(new SearchParams.Filter<>(BuiltInRegistries.ENTITY_TYPE.getKey(entry.value()), allowed));
+                            }
+                            if (!matched) throw INVALID.createWithContext(reader);
                         } else objects.add(new SearchParams.Filter<>(id(value), allowed));
                     }
                     case "world" -> worlds.add(new SearchParams.Filter<>(id(value), allowed));
@@ -172,7 +193,7 @@ public final class QueryParser {
         String prefix=arg.toLowerCase(Locale.ROOT);
         switch(key){
             case "action" -> runtime.actions().identifiers().forEach(v->suggestMatch(out,v,prefix));
-            case "source" -> { context.getSource().getServer().getPlayerList().getPlayers().forEach(p->suggestMatch(out,p.getGameProfile().getName(),prefix)); return runtime.database().knownSources().thenApply(set->{set.forEach(v->suggestMatch(out,"@"+v,prefix)); return out.build();}); }
+            case "source" -> { context.getSource().getServer().getPlayerList().getPlayers().forEach(p->suggestMatch(out,p.getGameProfile().getName(),prefix)); var db = runtime.database(); if (db != null) return db.knownSources().thenApply(set->{set.forEach(v->suggestMatch(out,"@"+v,prefix)); return out.build();}); }
             case "object" -> { boolean tag=prefix.startsWith("#"); String p=tag?prefix.substring(1):prefix; var regs=List.of(BuiltInRegistries.ITEM,BuiltInRegistries.BLOCK,BuiltInRegistries.ENTITY_TYPE); if(tag){for(var reg:List.of(net.minecraft.core.registries.Registries.BLOCK,net.minecraft.core.registries.Registries.ITEM,net.minecraft.core.registries.Registries.ENTITY_TYPE)) context.getSource().getServer().registryAccess().registryOrThrow(reg).getTagNames().forEach(t->suggestMatch(out,"#"+t.location(),p));} else regs.forEach(r->r.keySet().forEach(v->suggestMatch(out,v.toString(),p))); }
             case "world" -> context.getSource().getServer().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DIMENSION).keySet().forEach(v->suggestMatch(out,v.toString(),prefix));
             case "rolledback" -> List.of("true","false").forEach(v->suggestMatch(out,v,prefix));

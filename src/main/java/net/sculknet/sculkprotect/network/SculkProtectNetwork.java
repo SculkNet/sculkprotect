@@ -2,6 +2,7 @@ package net.sculknet.sculkprotect.network;
 
 import com.mojang.logging.LogUtils;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -35,7 +36,7 @@ public final class SculkProtectNetwork {
     private final QueryParser queries;
     private final Messages messages;
     private final SculkProtectCommands commands;
-    private final Set<ServerPlayer> compatible = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> compatible = ConcurrentHashMap.newKeySet();
     private boolean registered;
 
     public SculkProtectNetwork(SculkProtectRuntime runtime, QueryParser queries, Messages messages,
@@ -44,7 +45,7 @@ public final class SculkProtectNetwork {
         this.queries = queries;
         this.messages = messages;
         this.commands = commands;
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> compatible.remove(handler.player));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> compatible.remove(handler.player.getUUID()));
     }
 
     public void register() {
@@ -82,7 +83,7 @@ public final class SculkProtectNetwork {
         registered = false;
     }
 
-    public boolean compatible(ServerPlayer player) { return compatible.contains(player); }
+    public boolean compatible(ServerPlayer player) { return compatible.contains(player.getUUID()); }
 
     public void sendResults(ServerPlayer player, SearchResult result) {
         sendOnePage(player, result);
@@ -102,7 +103,7 @@ public final class SculkProtectNetwork {
             player.sendSystemMessage(messages.text(player.createCommandSourceStack(), "text.sculkprotect.network.protocols_mismatched", PROTOCOL, version));
             return;
         }
-        compatible.add(player);
+        compatible.add(player.getUUID());
         var identifiers = runtime.actions().identifiers();
         FriendlyByteBuf answer = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         answer.writeInt(PROTOCOL);
@@ -120,7 +121,8 @@ public final class SculkProtectNetwork {
             int pages = buf.readInt();
             response(player, INSPECT, EXECUTING);
             SearchParams params = SearchParams.builder().bounds(new net.minecraft.world.level.levelgen.structure.BoundingBox(
-                    pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ())).build();
+                    pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ()))
+                    .worlds(Set.of(SearchParams.allow(player.level().dimension().location()))).build();
             runPages(player, INSPECT, params, pages, true);
         } catch (RuntimeException error) { response(player, INSPECT, ERROR); }
     }
@@ -176,9 +178,11 @@ public final class SculkProtectNetwork {
         if (!allowed(player, "sculkprotect.commands.rollback", 3)) { response(player, ROLLBACK, NO_PERMISSION); return; }
         try {
             boolean restore = buf.readBoolean();
-            SearchParams params = queries.parse(player.createCommandSourceStack(), buf.readUtf());
+            var source = player.createCommandSourceStack();
+            SearchParams params = queries.parse(source, buf.readUtf());
+            queries.checkSpecificity(source, params);
             response(player, ROLLBACK, EXECUTING);
-            commands.reverse(player.createCommandSourceStack(), params, restore, false)
+            commands.reverse(source, params, restore, false)
                     .whenComplete((ignored, error) -> player.getServer().execute(() -> {
                         if (error != null) LOGGER.warn("Network reversal failed", error);
                         response(player, ROLLBACK, error == null ? COMPLETE : ERROR);

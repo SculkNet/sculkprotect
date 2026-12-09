@@ -438,13 +438,16 @@ public final class ActionDatabase implements AutoCloseable {
             if (entries == null || entries.isEmpty()) {
                 return;
             }
+            boolean hasAllowed = false;
             List<String> allowed = new ArrayList<>();
             List<Object> arguments = new ArrayList<>();
             for (SearchParams.Filter<T> entry : entries) {
+                if (entry.allowed()) {
+                    hasAllowed = true;
+                }
                 Integer id = find(lookup, key.apply(entry.value()));
                 if (id == null) {
-                    where.add("1 = 0");
-                    return;
+                    continue;
                 }
                 if (entry.allowed()) {
                     allowed.add(lookup == Lookup.OBJECT ? "(a.object_id = ? OR a.old_object_id = ?)"
@@ -459,8 +462,12 @@ public final class ActionDatabase implements AutoCloseable {
                     where.add("(" + lookup.actionColumn + " <> ? OR " + lookup.actionColumn + " IS NULL)", id);
                 }
             }
-            if (!allowed.isEmpty()) {
-                where.add("(" + String.join(" OR ", allowed) + ")", arguments.toArray());
+            if (hasAllowed) {
+                if (allowed.isEmpty()) {
+                    where.add("1 = 0");
+                } else {
+                    where.add("(" + String.join(" OR ", allowed) + ")", arguments.toArray());
+                }
             }
         }
 

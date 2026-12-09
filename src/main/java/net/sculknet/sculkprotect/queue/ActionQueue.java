@@ -114,6 +114,23 @@ public final class ActionQueue {
         }
     }
 
+    public void stopWithoutDrain() {
+        Thread worker;
+        int queued;
+        synchronized (lock) {
+            stopping = true;
+            worker = writer;
+            queued = actions.size();
+            lock.notifyAll();
+        }
+        if (worker != null) {
+            worker.interrupt();
+        }
+        if (queued > 0) {
+            LOGGER.warn("Skipping database drain because saving is disabled. {} actions were not written.", queued);
+        }
+    }
+
     public void drain() {
         Thread worker;
         synchronized (lock) {
