@@ -14,8 +14,15 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ServerPlayer.class)
 abstract class ServerPlayerInventoryMixin {
+//? if fabric {
     @WrapOperation(method = "openMenu", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/MenuProvider;createMenu(ILnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/world/entity/player/Player;)Lnet/minecraft/world/inventory/AbstractContainerMenu;"))
+//?} else {
+/*
+    @WrapOperation(method = "openMenu(Lnet/minecraft/world/MenuProvider;Ljava/util/function/Consumer;)Ljava/util/OptionalInt;", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/MenuProvider;createMenu(ILnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/world/entity/player/Player;)Lnet/minecraft/world/inventory/AbstractContainerMenu;"))
+*/
+//?}
     private AbstractContainerMenu sculkprotect$setMenuPosition(MenuProvider provider, int id, Inventory inventory, Player player,
                                                          Operation<AbstractContainerMenu> original) {
         AbstractContainerMenu menu = original.call(provider, id, inventory, player);

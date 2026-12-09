@@ -15,11 +15,21 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(TrapDoorBlock.class)
 abstract class TrapDoorBlockMixin {
+//? if <1.21 {
     @WrapMethod(method = "use")
     private InteractionResult sculkprotect$captureUse(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
         return new HookContext("interact", net.sculknet.sculkprotect.hook.Capture.profile(player))
                 .capture(() -> original.call(state, level, pos, player, hand, hit));
     }
+//?} else {
+/*
+    @WrapMethod(method = "useWithoutItem")
+    private InteractionResult sculkprotect$captureUse(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit, Operation<InteractionResult> original) {
+        return new HookContext("interact", net.sculknet.sculkprotect.hook.Capture.profile(player))
+                .capture(() -> original.call(state, level, pos, player, hit));
+    }
+*/
+//?}
     @WrapMethod(method = "neighborChanged")
     private void sculkprotect$captureRedstone(BlockState state, Level level, BlockPos pos,
             net.minecraft.world.level.block.Block block, BlockPos fromPos, boolean moving,

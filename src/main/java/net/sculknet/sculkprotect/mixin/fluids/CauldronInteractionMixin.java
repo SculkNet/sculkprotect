@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(CauldronInteraction.class)
 interface CauldronInteractionMixin {
+//? if <1.21 {
     @WrapMethod(method = "fillBucket")
     private static InteractionResult sculkprotect$captureDrain(BlockState state, Level level, BlockPos pos, Player player,
             InteractionHand hand, ItemStack input, ItemStack output, Predicate<BlockState> predicate,
@@ -44,4 +45,22 @@ interface CauldronInteractionMixin {
             InteractionHand hand, ItemStack stack, Operation<InteractionResult> original) {
         return new HookContext("fill", Capture.profile(player)).capture(() -> original.call(state, level, pos, player, hand, stack));
     }
+//?} else {
+/*
+    @WrapMethod(method = "fillBucket")
+    private static net.minecraft.world.ItemInteractionResult sculkprotect$captureDrain(BlockState state, Level level, BlockPos pos, Player player,
+            InteractionHand hand, ItemStack input, ItemStack output, Predicate<BlockState> predicate,
+            SoundEvent sound, Operation<net.minecraft.world.ItemInteractionResult> original) {
+        return new HookContext("drain", Capture.profile(player)).capture(() -> original.call(state, level, pos,
+                player, hand, input, output, predicate, sound));
+    }
+
+    @WrapMethod(method = "emptyBucket")
+    private static net.minecraft.world.ItemInteractionResult sculkprotect$captureFill(Level level, BlockPos pos, Player player, InteractionHand hand,
+            ItemStack stack, BlockState state, SoundEvent sound, Operation<net.minecraft.world.ItemInteractionResult> original) {
+        return new HookContext("fill", Capture.profile(player)).capture(() -> original.call(level, pos, player, hand,
+                stack, state, sound));
+    }
+*/
+//?}
 }

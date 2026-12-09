@@ -20,7 +20,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.core.Direction;
+//? if fabric {
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+//?}
 import net.sculknet.sculkprotect.api.ActionRecord;
 import net.sculknet.sculkprotect.action.ActionRegistry;
 import net.sculknet.sculkprotect.api.ActionType;
@@ -39,9 +41,18 @@ public final class PreviewService {
         this.actions = actions;
         this.messages = messages;
         active = this;
+//? if fabric {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> previews.remove(handler.player.getUUID()));
         net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register(
                 (player, from, to) -> previews.remove(player.getUUID()));
+//?} else {
+/*
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) ->
+                previews.remove(event.getEntity().getUUID()));
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) ->
+                previews.remove(event.getEntity().getUUID()));
+*/
+//?}
     }
 
     public static PreviewService active() { return active; }
@@ -112,7 +123,13 @@ public final class PreviewService {
 
     private static void showEntity(ServerPlayer player, Entity entity) {
         ServerEntity tracker = new ServerEntity(player.serverLevel(), entity, 1, false, player.connection::send);
+//? if fabric {
         tracker.sendPairingData(player, player.connection::send);
+//?} else {
+/*
+        tracker.sendPairingData(player, new net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor<>(player.connection::send));
+*/
+//?}
     }
 
     public record Pending(SearchParams params, boolean restore) { }

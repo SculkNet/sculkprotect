@@ -98,7 +98,13 @@ public final class Messages {
                         Component.literal(record.identifier()))));
         Component object = objectPart(viewer, record, stack);
         BlockPos pos = record.position();
+//? if <1.21 {
         ResourceLocation world = record.world() == null ? new ResourceLocation("minecraft", "overworld") : record.world();
+//?} else {
+/*
+        ResourceLocation world = record.world() == null ? ResourceLocation.fromNamespaceAndPath("minecraft", "overworld") : record.world();
+*/
+//?}
         Component location = Component.literal(pos.getX() + " " + pos.getY() + " " + pos.getZ())
                 .withStyle(style("secondary").withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                         Component.literal(record.world() == null ? "" : world + "\n").append(text(viewer, "text.sculkprotect.action_message.location.hover"))))
@@ -145,7 +151,13 @@ public final class Messages {
     }
 
     private MutableComponent registryName(ResourceLocation id, String kind) {
+//? if <1.21 {
         if (id == null) id = new ResourceLocation("minecraft", "air");
+//?} else {
+/*
+        if (id == null) id = ResourceLocation.fromNamespaceAndPath("minecraft", "air");
+*/
+//?}
         String key = kind + "." + id.getNamespace() + "." + id.getPath().replace('/', '.');
         return Component.translatableWithFallback(key, id.getPath().replace('_', ' '))
                 .withStyle(style("secondaryVariant").withHoverEvent(

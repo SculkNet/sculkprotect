@@ -1,5 +1,6 @@
 package net.sculknet.sculkprotect.mixin.compat.sophisticatedstorage;
 
+//? if fabric && =1.20.1 {
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
@@ -68,3 +69,4 @@ abstract class LimitedBarrelBlockEntityMixin {
         return result;
     }
 }
+//?}

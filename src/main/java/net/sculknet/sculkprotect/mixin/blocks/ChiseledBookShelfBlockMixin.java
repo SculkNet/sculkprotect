@@ -4,13 +4,11 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ChiseledBookShelfBlock;
 import net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
 import net.sculknet.sculkprotect.hook.Capture;
 import org.spongepowered.asm.mixin.Mixin;
 
@@ -34,11 +32,5 @@ abstract class ChiseledBookShelfBlockMixin {
         if (level instanceof ServerLevel world && Capture.active() && !removed.isEmpty()) {
             Capture.inventory("item-remove", world, pos, removed, "player", player);
         }
-    }
-
-    @WrapMethod(method = "use")
-    private InteractionResult sculkprotect$use(BlockState state, Level level, BlockPos pos, Player player,
-            net.minecraft.world.InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
-        return original.call(state, level, pos, player, hand, hit);
     }
 }

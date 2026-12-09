@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Objects;
 import javax.sql.DataSource;
+//? if fabric {
 import net.fabricmc.loader.api.FabricLoader;
+//?}
 import net.minecraft.resources.ResourceLocation;
 import net.sculknet.sculkprotect.api.CommandExtension;
 import net.sculknet.sculkprotect.api.ConfigSpec;
@@ -27,8 +29,14 @@ final class ExtensionManagerImpl implements ExtensionManager {
     private volatile List<ConfigSpec<?>> configSpecSnapshot = List.of();
 
     void discover() {
+//? if fabric {
         FabricLoader.getInstance().getEntrypoints("sculkprotect", SculkProtectExtension.class)
                 .forEach(this::registerExtension);
+//?} else {
+/*
+        java.util.ServiceLoader.load(SculkProtectExtension.class).forEach(this::registerExtension);
+*/
+//?}
     }
 
     void registerExtension(SculkProtectExtension extension) {

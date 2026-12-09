@@ -26,7 +26,13 @@ abstract class LecternBlockMixin {
     }
 
     @Inject(method = "placeBook", at = @At("RETURN"))
+//? if <1.21 {
     private static void sculkprotect$recordBookPlacement(Entity actor, Level level, BlockPos pos, BlockState state,
+//?} else {
+/*
+    private static void sculkprotect$recordBookPlacement(net.minecraft.world.entity.LivingEntity actor, Level level, BlockPos pos, BlockState state,
+*/
+//?}
             net.minecraft.world.item.ItemStack book, CallbackInfo ci) {
         if (!(level instanceof ServerLevel world) || !Capture.active()
                 || !(level.getBlockEntity(pos) instanceof LecternBlockEntity)) return;

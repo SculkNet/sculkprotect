@@ -21,7 +21,13 @@ public record ActionRecord(
         String extraData,
         boolean rolledBack
 ) {
+//? if <1.21 {
     private static final ResourceLocation AIR = new ResourceLocation("minecraft", "air");
+//?} else {
+/*
+    private static final ResourceLocation AIR = ResourceLocation.fromNamespaceAndPath("minecraft", "air");
+*/
+//?}
 
     public ActionRecord {
         Objects.requireNonNull(identifier, "identifier");

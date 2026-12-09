@@ -15,7 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(targets = "net.minecraft.world.level.block.ChestBlock$2$1")
 abstract class ChestBlockMixin {
+//? if fabric {
     @Shadow @Final private ChestBlockEntity val$first;
+//?} else {
+/*
+    @Shadow(aliases = "val$p_51604_") @Final private ChestBlockEntity val$first;
+*/
+//?}
 
     @Inject(method = "createMenu", at = @At("RETURN"))
     private void sculkprotect$setDoubleChestPosition(int id, Inventory inventory, Player player,

@@ -1,5 +1,6 @@
 package net.sculknet.sculkprotect.mixin.compat.sophisticatedstorage;
 
+//? if fabric && =1.20.1 {
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
@@ -33,3 +34,4 @@ abstract class StorageBlockEntityMixin {
         }
     }
 }
+//?}

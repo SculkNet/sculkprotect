@@ -5,13 +5,28 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+//? if fabric {
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import me.lucko.fabric.api.permissions.v0.Permissions;
+//?} else {
+/*
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+*/
+//?}
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+//? if >=1.21 {
+/*
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+*/
+//?}
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.sculknet.sculkprotect.api.ActionRecord;
@@ -30,14 +45,20 @@ public final class SculkProtectNetwork {
     private static final int NO_PERMISSION = 0, EXECUTING = 1, COMPLETE = 2, ERROR = 3;
     public static final ResourceLocation ACTION = id("action"), INSPECT = id("inspect"), SEARCH = id("search"),
             HANDSHAKE = id("handshake"), RESPONSE = id("response"), ROLLBACK = id("rollback"), PURGE = id("purge");
+//? if <1.21 {
     private static ResourceLocation id(String path) { return new ResourceLocation("sculkprotect", path); }
+//?} else {
+/*
+    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("sculkprotect", path); }
+*/
+//?}
 
     private final SculkProtectRuntime runtime;
     private final QueryParser queries;
     private final Messages messages;
     private final SculkProtectCommands commands;
     private final Set<UUID> compatible = ConcurrentHashMap.newKeySet();
-    private boolean registered;
+    private volatile boolean registered;
 
     public SculkProtectNetwork(SculkProtectRuntime runtime, QueryParser queries, Messages messages,
                         SculkProtectCommands commands) {
@@ -45,19 +66,34 @@ public final class SculkProtectNetwork {
         this.queries = queries;
         this.messages = messages;
         this.commands = commands;
+//? if fabric {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> compatible.remove(handler.player.getUUID()));
+//?} else {
+/*
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) ->
+                compatible.remove(event.getEntity().getUUID()));
+*/
+//?}
+//? if fabric && >=1.21 {
+/*
+        installFabricPayloads();
+*/
+//?}
     }
 
     public void register() {
         if (registered || !runtime.config().values().networking()) return;
         registered = true;
+//? if <1.21 {
         receive(HANDSHAKE, this::handshake);
         receive(INSPECT, this::inspect);
         receive(SEARCH, this::search);
         receive(ROLLBACK, this::reverse);
         receive(PURGE, this::purge);
+//?}
     }
 
+//? if <1.21 {
     private static void receive(ResourceLocation channel, BiConsumer<ServerPlayer, FriendlyByteBuf> receiver) {
         ServerPlayNetworking.registerGlobalReceiver(channel, (server, player, handler, buffer, sender) -> {
             FriendlyByteBuf copy = new FriendlyByteBuf(buffer.copy());
@@ -70,8 +106,10 @@ public final class SculkProtectNetwork {
             });
         });
     }
+//?}
 
     public void unregister() {
+//? if <1.21 {
         if (registered) {
             ServerPlayNetworking.unregisterGlobalReceiver(HANDSHAKE);
             ServerPlayNetworking.unregisterGlobalReceiver(INSPECT);
@@ -79,8 +117,102 @@ public final class SculkProtectNetwork {
             ServerPlayNetworking.unregisterGlobalReceiver(ROLLBACK);
             ServerPlayNetworking.unregisterGlobalReceiver(PURGE);
         }
+//?}
         compatible.clear();
         registered = false;
+    }
+
+//? if >=1.21 {
+/*
+    private record Packet(Type<Packet> type, byte[] bytes) implements CustomPacketPayload {
+        static StreamCodec<RegistryFriendlyByteBuf, Packet> codec(Type<Packet> type) {
+            return StreamCodec.of((buf, packet) -> buf.writeBytes(packet.bytes), buf -> {
+                byte[] bytes = new byte[buf.readableBytes()];
+                buf.readBytes(bytes);
+                return new Packet(type, bytes);
+            });
+        }
+    }
+
+    private void receive(ServerPlayer player, Packet packet) {
+        if (!registered || player.hasDisconnected()) return;
+        ResourceLocation channel = packet.type().id();
+        FriendlyByteBuf buffer = new FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(packet.bytes()));
+        try {
+            if (channel.equals(HANDSHAKE)) handshake(player, buffer);
+            else if (channel.equals(INSPECT)) inspect(player, buffer);
+            else if (channel.equals(SEARCH)) search(player, buffer);
+            else if (channel.equals(ROLLBACK)) reverse(player, buffer);
+            else if (channel.equals(PURGE)) purge(player, buffer);
+        } finally {
+            buffer.release();
+        }
+    }
+*/
+//?}
+
+//? if fabric && >=1.21 {
+/*
+    private void installFabricPayloads() {
+        for (ResourceLocation channel : java.util.List.of(HANDSHAKE, ACTION, RESPONSE)) {
+            var type = new CustomPacketPayload.Type<Packet>(channel);
+            net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playS2C().register(type, Packet.codec(type));
+        }
+        for (ResourceLocation channel : java.util.List.of(HANDSHAKE, INSPECT, SEARCH, ROLLBACK, PURGE)) {
+            var type = new CustomPacketPayload.Type<Packet>(channel);
+            net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S().register(type, Packet.codec(type));
+            ServerPlayNetworking.registerGlobalReceiver(type, (packet, context) -> receive(context.player(), packet));
+        }
+    }
+*/
+//?}
+
+//? if neoforge {
+/*
+    public void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar(Integer.toString(PROTOCOL)).optional();
+        var handshake = new CustomPacketPayload.Type<Packet>(HANDSHAKE);
+        registrar.playBidirectional(handshake, Packet.codec(handshake), (packet, context) -> {
+            if (context.player() instanceof ServerPlayer player) receive(player, packet);
+        });
+        for (ResourceLocation channel : java.util.List.of(ACTION, RESPONSE)) {
+            var type = new CustomPacketPayload.Type<Packet>(channel);
+            registrar.playToClient(type, Packet.codec(type), (packet, context) -> {});
+        }
+        for (ResourceLocation channel : java.util.List.of(INSPECT, SEARCH, ROLLBACK, PURGE)) {
+            var type = new CustomPacketPayload.Type<Packet>(channel);
+            registrar.playToServer(type, Packet.codec(type), (packet, context) -> {
+                if (context.player() instanceof ServerPlayer player) receive(player, packet);
+            });
+        }
+    }
+*/
+//?}
+
+    private static void send(ServerPlayer player, ResourceLocation channel, FriendlyByteBuf buffer) {
+//? if <1.21 {
+        ServerPlayNetworking.send(player, channel, buffer);
+//?} else {
+/*
+        byte[] bytes = new byte[buffer.readableBytes()];
+        try {
+            buffer.readBytes(bytes);
+        } finally {
+            buffer.release();
+        }
+        Packet packet = new Packet(new CustomPacketPayload.Type<>(channel), bytes);
+*/
+//?}
+//? if fabric && >=1.21 {
+/*
+        if (ServerPlayNetworking.canSend(player, channel)) ServerPlayNetworking.send(player, packet);
+*/
+//?}
+//? if neoforge {
+/*
+        if (player.connection.hasChannel(channel)) PacketDistributor.sendToPlayer(player, packet);
+*/
+//?}
     }
 
     public boolean compatible(ServerPlayer player) { return compatible.contains(player.getUUID()); }
@@ -94,8 +226,8 @@ public final class SculkProtectNetwork {
         if (!allowed(player, "sculkprotect.networking", 3)) return;
         CompoundTag info;
         try {
-            info = buf.readNbt();
-        } catch (RuntimeException error) {
+            info = readHandshake(buf);
+        } catch (java.io.IOException | RuntimeException error) {
             return;
         }
         if (info == null) {
@@ -111,11 +243,23 @@ public final class SculkProtectNetwork {
         var identifiers = runtime.actions().identifiers();
         FriendlyByteBuf answer = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         answer.writeInt(PROTOCOL);
-        answer.writeUtf(FabricLoader.getInstance().getModContainer("sculkprotect")
-                .map(container -> container.getMetadata().getVersion().getFriendlyString()).orElse("unknown"));
+        answer.writeUtf(SculkProtectCommands.version());
         answer.writeInt(identifiers.size());
         identifiers.forEach(answer::writeUtf);
-        ServerPlayNetworking.send(player, HANDSHAKE, answer);
+        send(player, HANDSHAKE, answer);
+    }
+
+    private static CompoundTag readHandshake(FriendlyByteBuf buf) throws java.io.IOException {
+//? if <1.21 {
+        return buf.readNbt();
+//?} else {
+/*
+        if (buf.getByte(buf.readerIndex()) == 0) return null;
+        // Protocol 2 uses the named NBT root from the original handshake.
+        return net.minecraft.nbt.NbtIo.read(new io.netty.buffer.ByteBufInputStream(buf),
+                net.minecraft.nbt.NbtAccounter.create(2097152L));
+*/
+//?}
     }
 
     private void inspect(ServerPlayer player, FriendlyByteBuf buf) {
@@ -241,7 +385,13 @@ public final class SculkProtectNetwork {
     }
 
     private boolean allowed(ServerPlayer player, String permission, int fallback) {
+//? if fabric {
         return registered && Permissions.check(player, permission, fallback);
+//?} else {
+/*
+        return registered && player.hasPermissions(fallback);
+*/
+//?}
     }
 
     private void response(ServerPlayer player, ResourceLocation channel, int code) {
@@ -249,7 +399,7 @@ public final class SculkProtectNetwork {
         FriendlyByteBuf buf = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         buf.writeResourceLocation(channel);
         buf.writeInt(code);
-        ServerPlayNetworking.send(player, RESPONSE, buf);
+        send(player, RESPONSE, buf);
     }
 
     private void sendAction(ServerPlayer player, ActionRecord action) {
@@ -263,14 +413,20 @@ public final class SculkProtectNetwork {
         FriendlyByteBuf buf = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
         buf.writeBlockPos(action.position());
         buf.writeUtf(action.identifier());
+//? if <1.21 {
         buf.writeResourceLocation(action.world() == null ? new ResourceLocation("minecraft", "overworld") : action.world());
+//?} else {
+/*
+        buf.writeResourceLocation(action.world() == null ? ResourceLocation.fromNamespaceAndPath("minecraft", "overworld") : action.world());
+*/
+//?}
         buf.writeResourceLocation(action.oldObject());
         buf.writeResourceLocation(action.object());
         buf.writeUtf(action.sourceProfile() == null ? "@" + action.sourceName() : action.sourceProfile().getName());
         buf.writeLong(action.timestamp().getEpochSecond());
         buf.writeBoolean(action.rolledBack());
         buf.writeUtf(extra);
-        ServerPlayNetworking.send(player, ACTION, buf);
+        send(player, ACTION, buf);
     }
 
 }

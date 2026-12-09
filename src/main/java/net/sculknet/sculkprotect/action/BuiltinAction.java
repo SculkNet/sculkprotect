@@ -106,7 +106,13 @@ public enum BuiltinAction implements ActionType {
         if (snapshot != null) {
             BlockEntity target = world.getBlockEntity(pos);
             if (target != null) {
+//? if <1.21 {
                 target.load(snapshot);
+//?} else {
+/*
+                target.loadWithComponents(snapshot, world.registryAccess());
+*/
+//?}
                 target.setChanged();
                 world.getChunkSource().blockChanged(pos);
             }

@@ -5,6 +5,7 @@ plugins {
 }
 
 val minecraftVersion = stonecutter.current.version
+val targetJavaVersion = if (stonecutter.eval(minecraftVersion, ">=1.20.5")) 21 else 17
 val modVersion = property("mod.version").toString()
 val archiveVersionValue = "$modVersion+$minecraftVersion-fabric"
 version = modVersion
@@ -37,13 +38,15 @@ dependencies {
         exclude(group = "net.fabricmc.fabric-api")
     }
     include("me.lucko:fabric-permissions-api:0.3.1")
-    modCompileOnly("maven.modrinth:sophisticated-core-unofficial-fabric-port:1.20.1-1.2.7.15.166")
-    modCompileOnly("maven.modrinth:sophisticated-storage-unofficial-fabric-port:1.20.1-1.3.5.11.142")
+    if (stonecutter.eval(minecraftVersion, "=1.20.1")) {
+        modCompileOnly("maven.modrinth:sophisticated-core-unofficial-fabric-port:1.20.1-1.2.7.15.166")
+        modCompileOnly("maven.modrinth:sophisticated-storage-unofficial-fabric-port:1.20.1-1.3.5.11.142")
+    }
 }
 loom { fabricModJsonPath = rootProject.file("src/main/resources/fabric.mod.json") }
 java {
     withSourcesJar()
-    toolchain { languageVersion = JavaLanguageVersion.of(17) }
+    toolchain { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
 }
 tasks.named<Jar>("jar") {
     from(rootProject.file("LICENSE.md")) { rename { "LICENSE_sculkprotect.md" } }
@@ -53,7 +56,7 @@ tasks.named<Jar>("sourcesJar") {
 }
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.release.set(17)
+    options.release.set(targetJavaVersion)
 }
 val resourceProps = mapOf(
         "modId" to property("mod.id"), "version" to modVersion,
@@ -61,12 +64,14 @@ val resourceProps = mapOf(
         "authors" to property("mod.authors"), "license" to property("mod.license"),
         "homepage" to property("mod.homepage"), "issues" to property("mod.issues"),
         "sources" to property("mod.sources"), "loader" to property("deps.fabric_loader"),
-        "minecraft" to property("mod.fabric_mc_range")
+        "minecraft" to property("mod.fabric_mc_range"),
+        "java" to "JAVA_$targetJavaVersion", "javaVersion" to targetJavaVersion
     )
 tasks.processResources {
     val values = resourceProps
     inputs.properties(values)
-    filesMatching("fabric.mod.json") { expand(values) }
+    exclude("META-INF/neoforge.mods.toml")
+    filesMatching(listOf("fabric.mod.json", "sculkprotect.mixins.json")) { expand(values) }
 }
 tasks.register<Copy>("buildAndCollect") {
     group = "build"

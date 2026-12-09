@@ -40,8 +40,15 @@ public final class SerializationHelper {
     }
 
     public static CompoundTag itemStackTag(ItemStack stack, HolderLookup.Provider registries) {
+//? if <1.21 {
         return (CompoundTag) ItemStack.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, stack)
                 .getOrThrow(false, message -> { throw new IllegalStateException(message); });
+//?} else {
+/*
+        return (CompoundTag) ItemStack.CODEC.encodeStart(registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stack)
+                .getOrThrow(IllegalStateException::new);
+*/
+//?}
     }
 
     public static String saveItemStack(ItemStack stack, HolderLookup.Provider registries) {
@@ -51,8 +58,22 @@ public final class SerializationHelper {
     public static ItemStack loadItemStack(String data, HolderLookup.Provider registries) {
         try {
             CompoundTag tag = data == null ? new CompoundTag() : TagParser.parseTag(data);
+//? if <1.21 {
             return ItemStack.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag)
                     .result().orElse(ItemStack.EMPTY);
+//?} else {
+/*
+            var ops = registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+            if (tag.contains("Count", net.minecraft.nbt.Tag.TAG_BYTE)) {
+                return net.minecraft.util.datafix.DataFixers.getDataFixer().update(
+                                net.minecraft.util.datafix.fixes.References.ITEM_STACK,
+                                new com.mojang.serialization.Dynamic<>(net.minecraft.nbt.NbtOps.INSTANCE, tag), 3465,
+                                net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion())
+                        .convert(ops).read(ItemStack.CODEC).result().orElse(ItemStack.EMPTY);
+            }
+            return ItemStack.CODEC.parse(ops, tag).result().orElse(ItemStack.EMPTY);
+*/
+//?}
         } catch (Exception exception) {
             return ItemStack.EMPTY;
         }
@@ -77,6 +98,12 @@ public final class SerializationHelper {
     }
 
     public static CompoundTag saveBlockEntity(BlockEntity blockEntity, HolderLookup.Provider registries) {
+//? if <1.21 {
         return blockEntity.saveWithoutMetadata();
+//?} else {
+/*
+        return blockEntity.saveWithoutMetadata(registries);
+*/
+//?}
     }
 }

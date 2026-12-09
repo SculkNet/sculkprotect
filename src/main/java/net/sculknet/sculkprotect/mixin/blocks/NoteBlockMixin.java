@@ -15,10 +15,21 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(NoteBlock.class)
 abstract class NoteBlockMixin {
+//? if <1.21 {
     @WrapMethod(method = "use")
     private InteractionResult sculkprotect$recordUse(BlockState state, Level level, BlockPos pos, Player player,
             InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
         return BlockCapture.observe(level, pos, "player", player,
                 () -> original.call(state, level, pos, player, hand, hit));
     }
+//?} else {
+/*
+    @WrapMethod(method = "useWithoutItem")
+    private InteractionResult sculkprotect$recordUse(BlockState state, Level level, BlockPos pos, Player player,
+            BlockHitResult hit, Operation<InteractionResult> original) {
+        return BlockCapture.observe(level, pos, "player", player,
+                () -> original.call(state, level, pos, player, hit));
+    }
+*/
+//?}
 }

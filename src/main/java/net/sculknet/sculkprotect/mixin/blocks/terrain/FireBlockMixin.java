@@ -14,6 +14,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 @Mixin(FireBlock.class)
 abstract class FireBlockMixin {
+//? if fabric {
     @WrapMethod(method = "checkBurnOut")
     private void sculkprotect$captureBurn(Level level, BlockPos pos, int age, RandomSource random, int chance, Operation<Void> original) {
         if (!(level instanceof ServerLevel world) || !Capture.active()) {
@@ -27,4 +28,21 @@ abstract class FireBlockMixin {
             Capture.block("block-break", world, pos, before, Blocks.AIR.defaultBlockState(), snapshot, "fire", null);
         }
     }
+//?} else {
+/*
+    @WrapMethod(method = "checkBurnOut")
+    private void sculkprotect$captureBurn(Level level, BlockPos pos, int age, RandomSource random, int chance, net.minecraft.core.Direction face, Operation<Void> original) {
+        if (!(level instanceof ServerLevel world) || !Capture.active()) {
+            original.call(level, pos, age, random, chance, face);
+            return;
+        }
+        var before = world.getBlockState(pos);
+        var snapshot = Capture.snapshot(world.getBlockEntity(pos));
+        original.call(level, pos, age, random, chance, face);
+        if (!before.isAir() && !before.is(BlockTags.FIRE) && before != world.getBlockState(pos)) {
+            Capture.block("block-break", world, pos, before, Blocks.AIR.defaultBlockState(), snapshot, "fire", null);
+        }
+    }
+*/
+//?}
 }

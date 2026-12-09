@@ -20,12 +20,23 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(CampfireBlock.class)
 abstract class CampfireBlockMixin {
+//? if <1.21 {
     @WrapMethod(method = "use")
     private InteractionResult sculkprotect$use(BlockState state, Level level, BlockPos pos, Player player,
             net.minecraft.world.InteractionHand hand, BlockHitResult hit, Operation<InteractionResult> original) {
         return BlockCapture.observe(level, pos, new HookContext("insert", Capture.profile(player)),
                 () -> original.call(state, level, pos, player, hand, hit));
     }
+//?} else {
+/*
+    @WrapMethod(method = "useItemOn")
+    private net.minecraft.world.ItemInteractionResult sculkprotect$useItem(net.minecraft.world.item.ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
+            net.minecraft.world.InteractionHand hand, BlockHitResult hit, Operation<net.minecraft.world.ItemInteractionResult> original) {
+        return BlockCapture.observe(level, pos, new HookContext("insert", Capture.profile(player)),
+                () -> original.call(stack, state, level, pos, player, hand, hit));
+    }
+*/
+//?}
 
     @WrapMethod(method = "dowse")
     private static void sculkprotect$dowse(Entity entity, LevelAccessor accessor, BlockPos pos, BlockState state, Operation<Void> original) {

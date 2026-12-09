@@ -16,7 +16,13 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(targets = "net.minecraft.server.level.ServerPlayer$1")
 abstract class ServerPlayerMenuSyncMixin {
+//? if fabric {
     @Shadow @Final private ServerPlayer field_29182;
+//?} else {
+/*
+    @Shadow(aliases = "this$0") @Final private ServerPlayer field_29182;
+*/
+//?}
 
     @ModifyArg(method = "sendInitialData", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/protocol/game/ClientboundContainerSetContentPacket;<init>(IILnet/minecraft/core/NonNullList;Lnet/minecraft/world/item/ItemStack;)V"), index = 2)

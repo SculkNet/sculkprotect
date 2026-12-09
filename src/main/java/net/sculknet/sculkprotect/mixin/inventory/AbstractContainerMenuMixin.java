@@ -50,7 +50,13 @@ abstract class AbstractContainerMenuMixin implements InventoryMenuState {
     }
 
     @Unique private void sculkprotect$add(ItemStack stack, int amount) {
+//? if <1.21 {
         sculkprotect$totals.merge(new InventoryKey(stack.getItem(), stack.getTag() == null ? null : stack.getTag().copy()), amount, Integer::sum);
+//?} else {
+/*
+        sculkprotect$totals.merge(new InventoryKey(stack.getItem(), stack.getComponentsPatch()), amount, Integer::sum);
+*/
+//?}
     }
 
     @Inject(method = "addSlot", at = @At("RETURN"))
@@ -84,13 +90,25 @@ abstract class AbstractContainerMenuMixin implements InventoryMenuState {
         }
         for (Map.Entry<InventoryKey, Integer> entry : sculkprotect$totals.entrySet()) {
             int amount = entry.getValue();
+//? if <1.21 {
             int max = entry.getKey().item().getMaxStackSize();
+//?} else {
+/*
+            int max = entry.getKey().stack(1).getMaxStackSize();
+*/
+//?}
             while (amount != 0) {
                 int count = Math.min(Math.abs(amount), max);
+//? if <1.21 {
                 ItemStack stack = new ItemStack(entry.getKey().item(), count);
                 if (entry.getKey().tag() != null) {
                     stack.setTag(entry.getKey().tag().copy());
                 }
+//?} else {
+/*
+                ItemStack stack = entry.getKey().stack(count);
+*/
+//?}
                 if (amount > 0) {
                     Capture.inventory("item-insert", world, sculkprotect$position, stack, "player", sculkprotect$player);
                 } else {

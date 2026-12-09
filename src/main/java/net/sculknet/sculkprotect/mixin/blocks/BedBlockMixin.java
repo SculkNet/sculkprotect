@@ -14,12 +14,23 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(BedBlock.class)
 abstract class BedBlockMixin {
+//? if <1.21 {
     @WrapOperation(method = "use", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
     private boolean sculkprotect$captureExplosionPart(Level level, BlockPos removedPos, boolean moving, Operation<Boolean> original,
             BlockState state, Level methodLevel, BlockPos pos, Player player,
             net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit) {
         return sculkprotect$capture(level, removedPos, moving, original, "interact", player);
     }
+//?} else {
+/*
+    @WrapOperation(method = "useWithoutItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
+    private boolean sculkprotect$captureExplosionPart(Level level, BlockPos removedPos, boolean moving, Operation<Boolean> original,
+            BlockState state, Level methodLevel, BlockPos pos, Player player,
+            net.minecraft.world.phys.BlockHitResult hit) {
+        return sculkprotect$capture(level, removedPos, moving, original, "interact", player);
+    }
+*/
+//?}
 
     @WrapOperation(method = "playerWillDestroy", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
     private boolean sculkprotect$captureBreakPart(Level level, BlockPos removedPos, BlockState replacement, int flags, Operation<Boolean> original,

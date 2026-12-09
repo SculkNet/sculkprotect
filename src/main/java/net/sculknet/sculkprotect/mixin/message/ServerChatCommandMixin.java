@@ -16,10 +16,27 @@ abstract class ServerChatCommandMixin {
     @Shadow
     public ServerPlayer player;
 
+//? if <1.21 {
     @Inject(method = "performChatCommand", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/commands/Commands;performCommand(Lcom/mojang/brigadier/ParseResults;Ljava/lang/String;)I"))
     private void sculkprotect$captureCommand(ServerboundChatCommandPacket packet, LastSeenMessages lastSeen,
                                              CallbackInfo ci) {
         Capture.command(player, "/" + packet.command());
     }
+//?} else {
+/*
+    @Inject(method = "performSignedChatCommand", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/commands/Commands;performCommand(Lcom/mojang/brigadier/ParseResults;Ljava/lang/String;)V"))
+    private void sculkprotect$captureSignedCommand(net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket packet,
+            LastSeenMessages lastSeen, CallbackInfo ci) {
+        Capture.command(player, "/" + packet.command());
+    }
+
+    @Inject(method = "performUnsignedChatCommand", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/commands/Commands;performCommand(Lcom/mojang/brigadier/ParseResults;Ljava/lang/String;)V"))
+    private void sculkprotect$captureUnsignedCommand(String command, CallbackInfo ci) {
+        Capture.command(player, "/" + command);
+    }
+*/
+//?}
 }

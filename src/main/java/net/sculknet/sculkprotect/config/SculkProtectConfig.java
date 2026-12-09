@@ -464,8 +464,15 @@ public final class SculkProtectConfig {
                         settings.bool("actions.logCommands"),
                         settings.bool("actions.logEntitySpawns"),
                         settings.list("actions.typeBlacklist", Function.identity()),
+//? if <1.21 {
                         settings.list("actions.worldBlacklist", ResourceLocation::new),
                         settings.list("actions.objectBlacklist", ResourceLocation::new),
+//?} else {
+/*
+                        settings.list("actions.worldBlacklist", ResourceLocation::parse),
+                        settings.list("actions.objectBlacklist", ResourceLocation::parse),
+*/
+//?}
                         settings.list("actions.sourceBlacklist", Function.identity())),
                 new Colors(
                         settings.color("color.primary"), settings.color("color.primaryVariant"),

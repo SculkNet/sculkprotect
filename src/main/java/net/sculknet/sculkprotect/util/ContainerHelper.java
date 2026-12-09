@@ -1,9 +1,15 @@
 package net.sculknet.sculkprotect.util;
 
+//? if fabric {
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
+//?} else {
+/*
+import net.neoforged.neoforge.capabilities.Capabilities;
+*/
+//?}
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -42,7 +48,7 @@ public final class ContainerHelper {
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack slot = container.getItem(i);
             if (slot.isEmpty()) capacity += requested.getMaxStackSize();
-            else if (ItemStack.isSameItemSameTags(slot, requested)) capacity += Math.max(0, slot.getMaxStackSize() - slot.getCount());
+            else if (sameStack(slot, requested)) capacity += Math.max(0, slot.getMaxStackSize() - slot.getCount());
         }
         if (capacity < requested.getCount()) return false;
         int remaining = requested.getCount();
@@ -54,7 +60,7 @@ public final class ContainerHelper {
                 placed.setCount(count);
                 container.setItem(i, placed);
                 remaining -= count;
-            } else if (ItemStack.isSameItemSameTags(slot, requested)) {
+            } else if (sameStack(slot, requested)) {
                 int count = Math.min(remaining, Math.max(0, slot.getMaxStackSize() - slot.getCount()));
                 slot.grow(count);
                 remaining -= count;
@@ -69,13 +75,13 @@ public final class ContainerHelper {
         int total = 0;
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack slot = container.getItem(i);
-            if (ItemStack.isSameItemSameTags(slot, requested)) total += slot.getCount();
+            if (sameStack(slot, requested)) total += slot.getCount();
         }
         if (total < requested.getCount()) return false;
         int remaining = requested.getCount();
         for (int i = 0; i < container.getContainerSize() && remaining > 0; i++) {
             ItemStack slot = container.getItem(i);
-            if (!ItemStack.isSameItemSameTags(slot, requested)) continue;
+            if (!sameStack(slot, requested)) continue;
             int count = Math.min(remaining, slot.getCount());
             slot.shrink(count);
             remaining -= count;
@@ -85,10 +91,21 @@ public final class ContainerHelper {
         return true;
     }
 
+    private static boolean sameStack(ItemStack first, ItemStack second) {
+//? if <1.21 {
+        return ItemStack.isSameItemSameTags(first, second);
+//?} else {
+/*
+        return ItemStack.isSameItemSameComponents(first, second);
+*/
+//?}
+    }
+
     public static boolean addStorage(ServerLevel level, BlockPos pos, ItemStack requested) {
         if (requested.isEmpty()) {
             return true;
         }
+//? if fabric {
         Storage<ItemVariant> storage = ItemStorage.SIDED.find(level, pos, null);
         if (storage == null) {
             return false;
@@ -101,12 +118,27 @@ public final class ContainerHelper {
             }
         }
         return false;
+//?} else {
+/*
+        var storage = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
+        if (storage == null) return false;
+        for (boolean simulate : new boolean[] {true, false}) {
+            ItemStack remaining = requested.copy();
+            for (int slot = 0; slot < storage.getSlots() && !remaining.isEmpty(); slot++) {
+                remaining = storage.insertItem(slot, remaining, simulate);
+            }
+            if (!remaining.isEmpty()) return false;
+        }
+        return true;
+*/
+//?}
     }
 
     public static boolean removeStorage(ServerLevel level, BlockPos pos, ItemStack requested) {
         if (requested.isEmpty()) {
             return true;
         }
+//? if fabric {
         Storage<ItemVariant> storage = ItemStorage.SIDED.find(level, pos, null);
         if (storage == null) {
             return false;
@@ -119,6 +151,22 @@ public final class ContainerHelper {
             }
         }
         return false;
+//?} else {
+/*
+        var storage = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
+        if (storage == null) return false;
+        for (boolean simulate : new boolean[] {true, false}) {
+            int remaining = requested.getCount();
+            for (int slot = 0; slot < storage.getSlots() && remaining > 0; slot++) {
+                if (sameStack(storage.getStackInSlot(slot), requested)) {
+                    remaining -= storage.extractItem(slot, remaining, simulate).getCount();
+                }
+            }
+            if (remaining > 0) return false;
+        }
+        return true;
+*/
+//?}
     }
 
     public static boolean removeBook(BlockEntity entity) {

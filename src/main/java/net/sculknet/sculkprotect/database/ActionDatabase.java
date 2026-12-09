@@ -687,9 +687,17 @@ public final class ActionDatabase implements AutoCloseable {
                 records.add(new ActionRecord(
                         rows.getInt("id"), identifier, instant(rows.getObject("time")),
                         new BlockPos(rows.getInt("x"), rows.getInt("y"), rows.getInt("z")),
+//? if <1.21 {
                         new ResourceLocation(rows.getString("dimension")),
                         new ResourceLocation(rows.getString("current_object")),
                         new ResourceLocation(rows.getString("old_object")),
+//?} else {
+/*
+                        ResourceLocation.parse(rows.getString("dimension")),
+                        ResourceLocation.parse(rows.getString("current_object")),
+                        ResourceLocation.parse(rows.getString("old_object")),
+*/
+//?}
                         rows.getString("block_state"), rows.getString("old_block_state"), rows.getString("source_name"),
                         profile, rows.getString("extra_data"), rows.getBoolean("rolled_back")));
             }

@@ -19,7 +19,17 @@ loomx.loom_version: "1.14.10"
   deps.resource_pack_format: 15
   mod.mc_releases: ["1.20.1"]
   mod.fabric_mc_range: "1.20.1"
+"1.21.1":
+  deps.resource_pack_format: 34
+  mod.mc_releases: ["1.21.1"]
+  mod.fabric_mc_range: "1.21.1"
+  mod.neoforge_mc_range: "[1.21.1]"
 fabric:deps:
   fabric_loader: "0.18.4"
   "1.20.1":
     fabric_api: "0.92.6+1.20.1"
+  "1.21.1":
+    fabric_api: "0.116.19+1.21.1"
+neoforge:deps:
+  "1.21.1":
+    neoforge_version: "21.1.268"

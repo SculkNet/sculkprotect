@@ -1,5 +1,6 @@
 package net.sculknet.sculkprotect.mixin.compat.sophisticatedstorage;
 
+//? if fabric && =1.20.1 {
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -66,3 +67,4 @@ abstract class StorageContainerMenuMixin {
         }
     }
 }
+//?}

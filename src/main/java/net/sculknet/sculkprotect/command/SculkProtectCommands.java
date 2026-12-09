@@ -21,11 +21,20 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+//? if fabric {
 import me.lucko.fabric.api.permissions.v0.Permissions;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
+//?} else {
+/*
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+*/
+//?}
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
@@ -80,10 +89,31 @@ public final class SculkProtectCommands {
     }
 
     public void register() {
+//? if fabric {
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> register(dispatcher, registry));
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> inspectClick(player, pos));
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> hand == InteractionHand.MAIN_HAND
                 ? inspectClick(player, hit.getBlockPos().relative(hit.getDirection())) : InteractionResult.PASS);
+//?} else {
+/*
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) ->
+                register(event.getDispatcher(), event.getBuildContext()));
+        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.LeftClickBlock event) -> {
+            if (event.getAction() == PlayerInteractEvent.LeftClickBlock.Action.START
+                    && inspectClick(event.getEntity(), event.getPos()) != InteractionResult.PASS) {
+                event.setCanceled(true);
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+            if (event.getHand() != InteractionHand.MAIN_HAND) return;
+            InteractionResult result = inspectClick(event.getEntity(), event.getPos().relative(event.getFace()));
+            if (result != InteractionResult.PASS) {
+                event.setCancellationResult(result);
+                event.setCanceled(true);
+            }
+        });
+*/
+//?}
     }
 
     public void clear() {
@@ -159,7 +189,13 @@ public final class SculkProtectCommands {
     }
 
     private static boolean allowed(CommandSourceStack source, String permission, int fallback) {
+//? if fabric {
         return Permissions.check(source, "sculkprotect.commands." + permission, fallback);
+//?} else {
+/*
+        return source.hasPermission(fallback);
+*/
+//?}
     }
 
     private static void add(LiteralArgumentBuilder<CommandSourceStack> root,
@@ -375,8 +411,14 @@ public final class SculkProtectCommands {
     }
 
     public static String version() {
+//? if fabric {
         return FabricLoader.getInstance().getModContainer("sculkprotect").orElseThrow().getMetadata()
                 .getVersion().getFriendlyString();
+//?} else {
+/*
+        return ModList.get().getModContainerById("sculkprotect").orElseThrow().getModInfo().getVersion().toString();
+*/
+//?}
     }
 
     private int teleport(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

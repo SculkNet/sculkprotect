@@ -11,5 +11,5 @@
   "entrypoints": {"server": ["net.sculknet.sculkprotect.loaders.fabric.FabricEntrypoint"]},
   "mixins": ["sculkprotect.mixins.json"],
   "breaks": {"cardboard": "*"},
-  "depends": {"fabricloader": ">=${loader}", "minecraft": "${minecraft}", "fabric-api": "*", "java": ">=17"}
+  "depends": {"fabricloader": ">=${loader}", "minecraft": "${minecraft}", "fabric-api": "*", "java": ">=${javaVersion}"}
 }

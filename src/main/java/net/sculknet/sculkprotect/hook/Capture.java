@@ -22,7 +22,13 @@ import net.sculknet.sculkprotect.queue.ActionQueue;
 import net.sculknet.sculkprotect.util.SerializationHelper;
 
 public final class Capture {
+//? if <1.21 {
     private static final ResourceLocation AIR = new ResourceLocation("minecraft", "air");
+//?} else {
+/*
+    private static final ResourceLocation AIR = ResourceLocation.fromNamespaceAndPath("minecraft", "air");
+*/
+//?}
     private static Supplier<ActionQueue> queue = () -> null;
 
     private static SculkProtectConfig config;
@@ -40,7 +46,14 @@ public final class Capture {
     }
 
     public static CompoundTag snapshot(BlockEntity entity) {
+//? if <1.21 {
         return entity == null ? null : entity.saveWithoutMetadata();
+//?} else {
+/*
+        if (entity == null || entity.getLevel() == null) return null;
+        return SerializationHelper.saveBlockEntity(entity, entity.getLevel().registryAccess());
+*/
+//?}
     }
 
     public static CompoundTag snapshot(Entity entity) {

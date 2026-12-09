@@ -1,5 +1,6 @@
 package net.sculknet.sculkprotect.mixin.entities;
 
+//? if fabric {
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
@@ -33,3 +34,4 @@ public abstract class SnowGolemMixin {
         sculkprotect$beforeShear = null;
     }
 }
+//?}

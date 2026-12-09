@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.Shadow;
 abstract class BucketItemMixin {
     @Shadow @Final private Fluid content;
 
+//? if fabric {
     @WrapMethod(method = "emptyContents")
     private boolean sculkprotect$captureEmpty(Player player, Level level, BlockPos pos, BlockHitResult hit,
                                        Operation<Boolean> original) {
@@ -58,6 +59,43 @@ abstract class BucketItemMixin {
         }
         return true;
     }
+//?} else {
+/*
+    @WrapMethod(method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/item/ItemStack;)Z")
+    private boolean sculkprotect$captureEmpty(Player player, Level level, BlockPos pos, BlockHitResult hit, ItemStack container,
+                                       Operation<Boolean> original) {
+        if (!(level instanceof ServerLevel world) || !Capture.active()) {
+            return original.call(player, level, pos, hit, container);
+        }
+        BlockPos target = pos.immutable();
+        BlockState before = world.getBlockState(target);
+        var beforeData = Capture.snapshot(world.getBlockEntity(target));
+        boolean placed = HookContext.withoutCapture(() -> original.call(player, level, target, hit, container));
+        if (!placed) return false;
+
+        var profile = Capture.profile(player);
+        String source = player == null ? "redstone" : "player";
+        BlockState after = world.getBlockState(target);
+        BlockState fluidState = content.defaultFluidState().createLegacyBlock();
+        boolean waterlogged = after.hasProperty(BlockStateProperties.WATERLOGGED)
+                && after.getValue(BlockStateProperties.WATERLOGGED);
+        if (waterlogged) {
+            Capture.block("block-place", world, target, Blocks.AIR.defaultBlockState(), fluidState,
+                    null, source, profile);
+            Capture.block("block-change", world, target, before, after,
+                    Capture.snapshot(world.getBlockEntity(target)), source, profile);
+        } else {
+            if (!before.isAir()) {
+                Capture.block("block-break", world, target, before, Blocks.AIR.defaultBlockState(),
+                        beforeData, "fluid", profile);
+            }
+            Capture.block("block-place", world, target, Blocks.AIR.defaultBlockState(), fluidState,
+                    null, source, profile);
+        }
+        return true;
+    }
+*/
+//?}
 
     @WrapMethod(method = "use")
     private InteractionResultHolder<ItemStack> sculkprotect$capturePickup(Level level, Player player, InteractionHand hand,

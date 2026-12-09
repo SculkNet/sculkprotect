@@ -45,7 +45,13 @@ public abstract class ArmorStandMixin {
     }
 
     @Inject(method = "causeDamage", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/decoration/ArmorStand;kill()V"))
+//? if <1.21 {
     private void sculkprotect$recordCauseDamage(DamageSource source, float amount, CallbackInfo callback) {
+//?} else {
+/*
+    private void sculkprotect$recordCauseDamage(ServerLevel level, DamageSource source, float amount, CallbackInfo callback) {
+*/
+//?}
         ArmorStand self = (ArmorStand) (Object) this;
         if (Capture.active() && self.level() instanceof ServerLevel world) {
             Capture.killed(world, self.blockPosition(), self, source);

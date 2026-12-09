@@ -9,11 +9,26 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.Set;
+//? if fabric {
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+//?} else {
+/*
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.ServerChatEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+*/
+//?}
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -68,13 +83,22 @@ public final class SculkProtectRuntime {
         });
     }
 
+//? if neoforge {
+/*
+    public void registerPayloadHandlers(net.neoforged.bus.api.IEventBus modBus) {
+        modBus.addListener(network::registerPayloadHandlers);
+    }
+*/
+//?}
+
     public void registerLifecycle() {
-        // Extension entrypoints can read the API while Fabric creates them.
+        // Extensions can read the API during discovery.
         publicApi = api;
         extensions.discover();
         config.writeExtensionDefaults(extensions.configSpecs());
         commands.register();
         Capture.register(this::queue, config);
+//? if fabric {
         ServerMessageEvents.CHAT_MESSAGE.register((message, player, parameters) ->
                 Capture.chat(player, message.signedContent()));
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, entity) -> {
@@ -89,23 +113,53 @@ public final class SculkProtectRuntime {
         ServerTickEvents.END_SERVER_TICK.register(ignored -> reversals.tick());
         ServerLifecycleEvents.SERVER_STOPPING.register(this::stopping);
         ServerLifecycleEvents.SERVER_STOPPED.register(this::stop);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, current) -> {
-            ActionDatabase active = database;
-            if (active != null) {
-                active.playerJoined(handler.player.getGameProfile()).exceptionally(error -> {
-                    LOGGER.warn("Could not save player join for {}", handler.player.getGameProfile().getName(), error);
-                    return null;
-                });
-            }
-            if (Capture.active()) {
-                Capture.session("player-join", handler.player);
-            }
-        });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, current) -> {
-            if (Capture.active()) {
-                Capture.session("player-quit", handler.player);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, current) -> playerJoined(handler.player));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, current) -> playerQuit(handler.player));
+//?} else {
+/*
+        NeoForge.EVENT_BUS.addListener((ServerChatEvent event) -> Capture.chat(event.getPlayer(), event.getRawText()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (BlockEvent.BreakEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getPlayer() instanceof ServerPlayer player && Capture.active()) {
+                Capture.block("block-break", level, event.getPos(), event.getState(),
+                        net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                        Capture.snapshot(level.getBlockEntity(event.getPos())), "player", Capture.profile(player));
             }
         });
+        NeoForge.EVENT_BUS.addListener((ServerStartingEvent event) -> start(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> updateSaveGate(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+            updateSaveGate(event.getServer());
+            reversals.tick();
+        });
+        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> stopping(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> stop(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) playerJoined(player);
+        });
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) playerQuit(player);
+        });
+*/
+//?}
+    }
+
+    private void playerJoined(ServerPlayer player) {
+        ActionDatabase active = database;
+        if (active != null) {
+            active.playerJoined(player.getGameProfile()).exceptionally(error -> {
+                LOGGER.warn("Could not save player join for {}", player.getGameProfile().getName(), error);
+                return null;
+            });
+        }
+        if (Capture.active()) {
+            Capture.session("player-join", player);
+        }
+    }
+
+    private void playerQuit(ServerPlayer player) {
+        if (Capture.active()) {
+            Capture.session("player-quit", player);
+        }
     }
 
     private void start(MinecraftServer server) {
