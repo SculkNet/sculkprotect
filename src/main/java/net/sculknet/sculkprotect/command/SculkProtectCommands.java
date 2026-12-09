@@ -120,6 +120,10 @@ public final class SculkProtectCommands {
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                         .executes(context -> inspect(context.getSource(), BlockPosArgument.getBlockPos(context, "pos")))), "i");
         add(root, protectedCommand("search", "search", 3).then(query((source, params) -> search(source, params, null))), "s");
+        root.then(protectedCommand("near", "search", 3)
+                .executes(context -> near(context.getSource(), 5))
+                .then(Commands.argument("range", IntegerArgumentType.integer(1))
+                        .executes(context -> near(context.getSource(), IntegerArgumentType.getInteger(context, "range")))));
         add(root, Commands.literal("page").then(Commands.argument("number", IntegerArgumentType.integer(1))
                 .executes(context -> page(context.getSource(), IntegerArgumentType.getInteger(context, "number")))), "pg");
         add(root, protectedCommand("rollback", "rollback", 3).then(query((source, params) -> reverseCommand(source, params, false))), "rb");
@@ -207,6 +211,25 @@ public final class SculkProtectCommands {
             return pos.relative(state.getValue(BedBlock.PART) == BedPart.FOOT ? facing : facing.getOpposite());
         }
         return pos;
+    }
+
+    private int near(CommandSourceStack source, int range) throws CommandSyntaxException {
+        int maxRange = runtime.config().values().search().maxRange();
+        if (maxRange > 0 && range > maxRange) {
+            throw new SimpleCommandExceptionType(
+                    messages.text(source, "error.sculkprotect.unspecific.range_to_big", maxRange)).create();
+        }
+        var pos = source.getPosition();
+        int extent = range - 1;
+        int x = (int) Math.floor(pos.x());
+        int y = (int) Math.floor(pos.y());
+        int z = (int) Math.floor(pos.z());
+        BoundingBox bounds = new BoundingBox(x - extent, y - extent, z - extent, x + extent, y + extent, z + extent);
+        SearchParams params = SearchParams.builder()
+                .bounds(bounds)
+                .worlds(Set.of(SearchParams.allow(source.getLevel().dimension().location())))
+                .build();
+        return search(source, params, null);
     }
 
     private int search(CommandSourceStack source, SearchParams params, BlockPos position) {

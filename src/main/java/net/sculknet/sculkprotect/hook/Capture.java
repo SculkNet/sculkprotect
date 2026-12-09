@@ -111,6 +111,13 @@ public final class Capture {
         }
     }
 
+    public static void session(String type, ServerPlayer player) {
+        if (player.level() instanceof ServerLevel world) {
+            ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(player.getType());
+            emit(type, world, player.blockPosition(), id, AIR, null, null, "player", profile(player), null);
+        }
+    }
+
     private static String text(CompoundTag data) {
         return data == null ? null : data.toString();
     }

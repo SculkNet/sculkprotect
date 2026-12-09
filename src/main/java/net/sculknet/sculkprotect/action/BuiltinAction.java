@@ -39,7 +39,9 @@ public enum BuiltinAction implements ActionType {
     ENTITY_KILL("entity-kill"),
     ENTITY_CHANGE("entity-change"),
     ENTITY_MOUNT("entity-mount"),
-    ENTITY_DISMOUNT("entity-dismount");
+    ENTITY_DISMOUNT("entity-dismount"),
+    PLAYER_JOIN("player-join"),
+    PLAYER_QUIT("player-quit");
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private final String identifier;
@@ -76,7 +78,7 @@ public enum BuiltinAction implements ActionType {
                     case ITEM_PICK_UP, ITEM_DROP -> changeItemEntity(record, world, restore);
                     case ENTITY_KILL -> reverseKill(record, world, restore);
                     case ENTITY_CHANGE -> loadEntity(record, world, restore);
-                    case ENTITY_MOUNT, ENTITY_DISMOUNT -> false;
+                    case ENTITY_MOUNT, ENTITY_DISMOUNT, PLAYER_JOIN, PLAYER_QUIT -> false;
                 };
             } catch (CommandSyntaxException | RuntimeException error) {
                 LOGGER.warn("Could not reverse action {} ({})", record.id(), identifier, error);

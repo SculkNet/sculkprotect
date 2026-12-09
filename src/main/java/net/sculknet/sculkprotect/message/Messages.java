@@ -109,6 +109,9 @@ public final class Messages {
     }
 
     private MutableComponent objectPart(CommandSourceStack viewer, ActionRecord record, ItemStack stack) {
+        if ("player-join".equals(record.identifier()) || "player-quit".equals(record.identifier())) {
+            return text(viewer, "text.sculkprotect.session.server").withStyle(style("secondaryVariant"));
+        }
         if (record.identifier().startsWith("item-") && stack != null && !stack.isEmpty()) {
             return Component.literal(stack.getCount() + " ").append(stack.getHoverName())
                     .withStyle(style("secondaryVariant").withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM,

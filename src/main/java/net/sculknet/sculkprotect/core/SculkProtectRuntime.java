@@ -90,6 +90,14 @@ public final class SculkProtectRuntime {
                     return null;
                 });
             }
+            if (Capture.active()) {
+                Capture.session("player-join", handler.player);
+            }
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, current) -> {
+            if (Capture.active()) {
+                Capture.session("player-quit", handler.player);
+            }
         });
     }
 
