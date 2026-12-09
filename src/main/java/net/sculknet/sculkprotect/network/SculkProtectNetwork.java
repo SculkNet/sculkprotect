@@ -14,7 +14,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionRecord;
 import net.sculknet.sculkprotect.api.SearchParams;
 import net.sculknet.sculkprotect.api.SearchResult;
 import net.sculknet.sculkprotect.command.QueryParser;
@@ -209,7 +209,7 @@ public final class SculkProtectNetwork {
             SearchParams params = queries.parse(source, buf.readUtf());
             queries.checkSpecificity(source, params);
             response(player, ROLLBACK, EXECUTING);
-            commands.reverse(source, params, restore, false)
+            runtime.reversals().reverse(source, params, restore, false)
                     .whenComplete((ignored, error) -> player.getServer().execute(() -> {
                         if (error != null) LOGGER.warn("Network reversal failed", error);
                         response(player, ROLLBACK, error == null ? COMPLETE : ERROR);

@@ -14,11 +14,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.sculknet.sculkprotect.action.ActionRecord;
-import net.sculknet.sculkprotect.api.ActionEvents;
+import net.sculknet.sculkprotect.api.ActionRecord;
 import net.sculknet.sculkprotect.queue.ActionQueue;
 import net.sculknet.sculkprotect.util.SerializationHelper;
 
@@ -31,18 +29,6 @@ public final class Capture {
 
     public static void register(Supplier<ActionQueue> activeQueue) {
         queue = activeQueue;
-        ActionEvents.BLOCK_PLACE.register((world, pos, state, entity, source, player) ->
-                block("block-place", world, pos, Blocks.AIR.defaultBlockState(), state, snapshot(entity), source, profile(player)));
-        ActionEvents.BLOCK_BREAK.register((world, pos, state, entity, source, player) ->
-                block("block-break", world, pos, state, Blocks.AIR.defaultBlockState(), snapshot(entity), source, profile(player)));
-        ActionEvents.BLOCK_CHANGE.register((world, pos, before, after, entity, ignored, source, player) ->
-                block("block-change", world, pos, before, after, snapshot(entity), source, profile(player)));
-        ActionEvents.ITEM_INSERT.register((world, pos, stack, source, actor) ->
-                inventory("item-insert", world, pos, stack, source, actor));
-        ActionEvents.ITEM_REMOVE.register((world, pos, stack, source, actor) ->
-                inventory("item-remove", world, pos, stack, source, actor));
-        ActionEvents.ENTITY_KILL.register(Capture::killed);
-        ActionEvents.ENTITY_CHANGE.register(Capture::entityChange);
     }
 
     public static boolean active() {
@@ -131,8 +117,10 @@ public final class Capture {
                              GameProfile player, String extra) {
         ActionQueue active = queue.get();
         if (active != null && !HookContext.suppressed()) {
-            active.enqueue(new ActionRecord(-1, identifier, Instant.now(), pos, world.dimension().location(),
-                    object, oldObject, current, prior, source, player, extra, false));
+            active.enqueue(ActionRecord.builder(identifier).timestamp(Instant.now()).position(pos)
+                    .world(world.dimension().location()).object(object).oldObject(oldObject)
+                    .objectState(current).oldObjectState(prior).sourceName(source)
+                    .sourceProfile(player).extraData(extra).build());
         }
     }
 }

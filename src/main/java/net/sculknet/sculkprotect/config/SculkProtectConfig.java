@@ -6,18 +6,26 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.DateTimeException;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import net.minecraft.resources.ResourceLocation;
+import net.sculknet.sculkprotect.api.ConfigSpec;
 import org.slf4j.Logger;
 
 public final class SculkProtectConfig {
@@ -38,17 +46,16 @@ public final class SculkProtectConfig {
             bundled = Objects.requireNonNull(input, "Missing bundled sculkprotect.toml").readAllBytes();
         }
 
-        defaults = new Toml().read(new StringReader(new String(bundled, StandardCharsets.UTF_8)));
+        defaults = read(new String(bundled, StandardCharsets.UTF_8));
         Files.createDirectories(configDirectory);
         if (Files.notExists(file)) {
             Path legacy = configDirectory.resolve("ledger.toml");
             if (Files.exists(legacy)) {
                 try {
                     String legacyText = Files.readString(legacy);
-                    Values parsed = parse(legacyText);
+                    load(legacyText);
                     Files.writeString(file, legacyText, java.nio.file.StandardOpenOption.CREATE_NEW);
                     previousText = legacyText;
-                    current = parsed;
                     LOGGER.info("Migrated legacy config {} to {}", legacy, file);
                     return;
                 } catch (IOException | RuntimeException error) {
@@ -60,7 +67,7 @@ public final class SculkProtectConfig {
         }
 
         previousText = Files.readString(file);
-        current = parse(previousText);
+        load(previousText);
     }
 
     public Values values() {
@@ -80,32 +87,321 @@ public final class SculkProtectConfig {
             String text = Files.readString(file);
             if (!text.equals(previousText)) {
                 previousText = text;
-                current = parse(text);
+                load(text);
             }
         } catch (IOException | RuntimeException error) {
             LOGGER.warn("Could not reload {}", file, error);
         }
     }
 
-    public Object extensionValue(String key) {
+    public <T> T extensionValue(ConfigSpec<T> spec) {
         values();
-        String override = override(key);
+        String override = override(spec.key());
         if (override != null) {
-            return override;
+            return parseOverride(spec, override);
         }
-        Toml snapshot = local;
-        return snapshot.contains(key) ? rawValue(snapshot, key) : rawValue(defaults, key);
+        Object value = rawValue(local, spec.key());
+        if (value == null) {
+            value = rawValue(defaults, spec.key());
+        }
+        return value == null ? spec.defaultValue() : convert(spec, value);
+    }
+
+    /**
+     * Appends missing extension defaults under new tables at the end of the file. Existing text is not changed.
+     * Root keys and specs without a default are not written.
+     */
+    public synchronized void writeExtensionDefaults(List<ConfigSpec<?>> specs) {
+        List<ConfigSpec<?>> writable = writableSpecs(specs);
+        if (writable.isEmpty()) {
+            return;
+        }
+        try {
+            String text = Files.readString(file);
+            String candidate = appendMissingTables(text, writable);
+            if (candidate.equals(text)) {
+                return;
+            }
+            Toml next = read(candidate);
+            Values values = parse(next);
+            if (!replaceFile(text, candidate)) {
+                return;
+            }
+            previousText = candidate;
+            publish(next, values);
+            LOGGER.info("Added extension defaults to {}", file);
+        } catch (IOException | RuntimeException error) {
+            LOGGER.warn("Could not add extension defaults to {}", file, error);
+        }
+    }
+
+    private List<ConfigSpec<?>> writableSpecs(List<ConfigSpec<?>> specs) {
+        Set<String> builtIn = new HashSet<>();
+        // This built-in key is optional, so the bundled file does not set it.
+        builtIn.add("database.location");
+        collectKeys(defaults.toMap(), "", builtIn);
+        Set<String> scalars = new HashSet<>(builtIn);
+        specs.forEach(spec -> scalars.add(spec.key()));
+
+        Set<String> seen = new HashSet<>();
+        List<ConfigSpec<?>> writable = new ArrayList<>();
+        for (ConfigSpec<?> spec : specs) {
+            String key = spec.key();
+            if (!seen.add(key)) {
+                LOGGER.warn("Skipping duplicate extension config key {}", key);
+            } else if (builtIn.contains(key) || rawValue(defaults, key) != null) {
+                LOGGER.warn("Skipping extension config key {} because it collides with a built-in key", key);
+            } else if (hasScalarParent(key, scalars)) {
+                LOGGER.warn("Skipping extension config key {} because a parent of it is a value, not a table", key);
+            } else if (key.indexOf('.') >= 0 && spec.defaultValue() != null) {
+                writable.add(spec);
+            }
+        }
+        return writable;
+    }
+
+    private static void collectKeys(Map<?, ?> table, String prefix, Set<String> keys) {
+        table.forEach((name, value) -> {
+            if (value instanceof Map<?, ?> child) {
+                collectKeys(child, prefix + name + ".", keys);
+            } else {
+                keys.add(prefix + name);
+            }
+        });
+    }
+
+    private static boolean hasScalarParent(String key, Set<String> scalars) {
+        for (int dot = key.indexOf('.'); dot >= 0; dot = key.indexOf('.', dot + 1)) {
+            if (scalars.contains(key.substring(0, dot))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String appendMissingTables(String text, List<ConfigSpec<?>> specs) {
+        Toml existing = read(text);
+        // Sorted order puts each parent table before its child tables.
+        Map<String, Map<String, String>> tables = new TreeMap<>();
+        for (ConfigSpec<?> spec : specs) {
+            collectMissing(existing, spec, tables);
+        }
+        if (tables.isEmpty()) {
+            return text;
+        }
+        String newline = text.contains("\r\n") ? "\r\n" : "\n";
+        StringBuilder candidate = new StringBuilder(text);
+        if (!text.isEmpty() && !text.endsWith("\n")) {
+            candidate.append(newline);
+        }
+        tables.forEach((table, entries) -> {
+            candidate.append(newline).append('[').append(tableHeader(existing.toMap(), table)).append(']').append(newline);
+            entries.forEach((name, value) -> candidate.append(name).append(" = ").append(value).append(newline));
+        });
+        return candidate.toString();
+    }
+
+    private static String tableHeader(Map<?, ?> root, String table) {
+        StringBuilder header = new StringBuilder();
+        Object value = root;
+        for (String part : table.split("\\.")) {
+            String spelling = findSegment(value, part);
+            if (!header.isEmpty()) {
+                header.append('.');
+            }
+            header.append(spelling);
+            value = value instanceof Map<?, ?> map ? map.get(spelling) : null;
+        }
+        return header.toString();
+    }
+
+    private static String findSegment(Object value, String part) {
+        if (!(value instanceof Map<?, ?> table)) {
+            return part;
+        }
+        for (String spelling : List.of(part, "\"" + part + "\"", "'" + part + "'")) {
+            if (table.containsKey(spelling)) {
+                return spelling;
+            }
+        }
+        return part;
+    }
+
+    private static void collectMissing(Toml existing, ConfigSpec<?> spec, Map<String, Map<String, String>> tables) {
+        String key = spec.key();
+        if (hasAmbiguousPath(existing.toMap(), key)) {
+            LOGGER.warn("Skipping extension config key {} because both spellings exist for a path segment", key);
+            return;
+        }
+        int dot = key.lastIndexOf('.');
+        String table = key.substring(0, dot);
+        if (conflictsWithFile(existing, key)) {
+            LOGGER.warn("Skipping extension config key {} because it conflicts with a value or table in the file", key);
+            return;
+        }
+        if (rawValue(existing, table) != null) {
+            if (rawValue(existing, key) == null) {
+                LOGGER.warn("Config key {} is missing; using its default. Add it under [{}] to change it", key, table);
+            }
+            return;
+        }
+        String value = tomlValue(spec.defaultValue());
+        if (value == null) {
+            LOGGER.warn("Could not write the default of config key {}; using it without a file entry", key);
+            return;
+        }
+        tables.computeIfAbsent(table, ignored -> new LinkedHashMap<>()).put(key.substring(dot + 1), value);
+    }
+
+    private static boolean conflictsWithFile(Toml existing, String key) {
+        for (int dot = key.indexOf('.'); dot >= 0; dot = key.indexOf('.', dot + 1)) {
+            Object parent = rawValue(existing, key.substring(0, dot));
+            if (parent != null && !(parent instanceof Map<?, ?>)) {
+                return true;
+            }
+        }
+        return rawValue(existing, key) instanceof Map<?, ?>;
+    }
+
+    // Returns null for a string that the TOML parser cannot read back unchanged.
+    private static String tomlValue(Object value) {
+        if (!(value instanceof String text)) {
+            return value.toString();
+        }
+        String quoted = quote(text);
+        try {
+            return text.equals(read("value = " + quoted + "\n").getString("value")) ? quoted : null;
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static String quote(String text) {
+        StringBuilder quoted = new StringBuilder("\"");
+        for (char character : text.toCharArray()) {
+            switch (character) {
+                case '"' -> quoted.append("\\\"");
+                case '\\' -> quoted.append("\\\\");
+                case '\b' -> quoted.append("\\b");
+                case '\t' -> quoted.append("\\t");
+                case '\n' -> quoted.append("\\n");
+                case '\f' -> quoted.append("\\f");
+                case '\r' -> quoted.append("\\r");
+                default -> appendCharacter(quoted, character);
+            }
+        }
+        return quoted.append('"').toString();
+    }
+
+    private static void appendCharacter(StringBuilder quoted, char character) {
+        if (Character.isISOControl(character)) {
+            quoted.append(String.format(Locale.ROOT, "\\u%04X", (int) character));
+        } else {
+            quoted.append(character);
+        }
+    }
+
+    private boolean replaceFile(String original, String text) throws IOException {
+        Path target = file.toRealPath();
+        Path temporary = Files.createTempFile(target.getParent(), "sculkprotect", ".tmp");
+        try {
+            // Copy first, so that the new file keeps the permissions of the old file.
+            Files.copy(target, temporary, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            Files.writeString(temporary, text);
+            if (!Files.readString(target).equals(original)) {
+                LOGGER.warn("Config file {} changed while extension defaults were being written; keeping in-memory defaults", target);
+                return false;
+            }
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException error) {
+                LOGGER.warn("Atomic replacement is not supported for {}; keeping in-memory defaults", target);
+                return false;
+            }
+            return true;
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static <T> T parseOverride(ConfigSpec<T> spec, String text) {
+        Class<T> type = spec.type();
+        if (type == String.class) {
+            return type.cast(text);
+        }
+        if (type == Integer.class) {
+            try {
+                return type.cast(Integer.parseInt(text));
+            } catch (NumberFormatException error) {
+                throw invalid(spec.key(), "expected an integer");
+            }
+        }
+        if ("true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text)) {
+            return type.cast(Boolean.parseBoolean(text));
+        }
+        throw invalid(spec.key(), "expected true or false");
+    }
+
+    private static <T> T convert(ConfigSpec<T> spec, Object value) {
+        Class<T> type = spec.type();
+        if (type == Integer.class && value instanceof Long number) {
+            try {
+                return type.cast(Math.toIntExact(number));
+            } catch (ArithmeticException error) {
+                throw invalid(spec.key(), "the integer is out of range");
+            }
+        }
+        if (!type.isInstance(value)) {
+            throw invalid(spec.key(), "expected a value of type " + type.getSimpleName());
+        }
+        return type.cast(value);
+    }
+
+    private static IllegalArgumentException invalid(String key, String reason) {
+        return new IllegalArgumentException(key + ": " + reason);
     }
 
     private static Object rawValue(Toml toml, String key) {
-        Object value = toml.toMap();
+        return pathValue(toml.toMap(), key);
+    }
+
+    private static Object pathValue(Map<?, ?> root, String key) {
+        Object value = root;
         for (String part : key.split("\\.")) {
-            if (!(value instanceof java.util.Map<?, ?> table)) {
+            if (!(value instanceof Map<?, ?> table)) {
                 return null;
             }
-            value = table.get(part);
+            String quoted = "\"" + part + "\"";
+            String singleQuoted = "'" + part + "'";
+            boolean bareExists = table.containsKey(part);
+            boolean quotedExists = table.containsKey(quoted);
+            boolean singleQuotedExists = table.containsKey(singleQuoted);
+            if ((bareExists && quotedExists) || (bareExists && singleQuotedExists) || (quotedExists && singleQuotedExists)) {
+                value = table.get(part);
+            } else {
+                value = bareExists ? table.get(part) : quotedExists ? table.get(quoted) : table.get(singleQuoted);
+            }
         }
         return value;
+    }
+
+    private static boolean hasAmbiguousPath(Map<?, ?> root, String key) {
+        Object value = root;
+        for (String part : key.split("\\.")) {
+            if (!(value instanceof Map<?, ?> table)) {
+                return false;
+            }
+            String quoted = "\"" + part + "\"";
+            String singleQuoted = "'" + part + "'";
+            boolean bareExists = table.containsKey(part);
+            boolean quotedExists = table.containsKey(quoted);
+            boolean singleQuotedExists = table.containsKey(singleQuoted);
+            if ((bareExists && quotedExists) || (bareExists && singleQuotedExists) || (quotedExists && singleQuotedExists)) {
+                return true;
+            }
+            value = bareExists ? table.get(part) : quotedExists ? table.get(quoted) : table.get(singleQuoted);
+        }
+        return false;
     }
 
     private static String override(String key) {
@@ -113,10 +409,23 @@ public final class SculkProtectConfig {
         return property != null ? property : System.getenv(key.toUpperCase(Locale.ROOT).replace('.', '_'));
     }
 
-    private Values parse(String text) {
-        Toml next = new Toml().read(new StringReader(text));
+    private static Toml read(String text) {
+        return new Toml().read(new StringReader(text));
+    }
+
+    private void load(String text) {
+        Toml next = read(text);
+        publish(next, parse(next));
+    }
+
+    private void publish(Toml next, Values values) {
+        local = next;
+        current = values;
+    }
+
+    private Values parse(Toml next) {
         Settings settings = new Settings(next);
-        Values values = new Values(
+        return new Values(
                 new Database(
                         settings.integer("database.queueTimeoutMin", 0, Long.MAX_VALUE),
                         settings.integer("database.queueCheckDelaySec", 1, Long.MAX_VALUE),
@@ -142,8 +451,6 @@ public final class SculkProtectConfig {
                         settings.color("color.light")),
                 settings.bool("networking.networking")
         );
-        local = next;
-        return values;
     }
 
     private final class Settings {
@@ -251,10 +558,6 @@ public final class SculkProtectConfig {
             } catch (RuntimeException error) {
                 throw new IllegalArgumentException(key + " must be a list of valid text values", error);
             }
-        }
-
-        private IllegalArgumentException invalid(String key, String reason) {
-            return new IllegalArgumentException(key + ": " + reason);
         }
     }
 

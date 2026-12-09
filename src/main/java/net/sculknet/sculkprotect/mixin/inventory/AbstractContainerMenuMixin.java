@@ -14,7 +14,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
-import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.hook.Capture;
 import net.sculknet.sculkprotect.hook.InventoryHooks;
 import net.sculknet.sculkprotect.hook.InventoryKey;
@@ -39,8 +38,11 @@ abstract class AbstractContainerMenuMixin implements InventoryMenuState {
 
     @Override
     public void sculkprotect$changed(ItemStack before, ItemStack after) {
-        if (before.isEmpty() && !after.isEmpty()) sculkprotect$add(after, after.getCount());
-        else if (!before.isEmpty() && after.isEmpty()) sculkprotect$add(before, -before.getCount());
+        if (before.isEmpty() && !after.isEmpty()) {
+            sculkprotect$add(after, after.getCount());
+        } else if (!before.isEmpty() && after.isEmpty()) {
+            sculkprotect$add(before, -before.getCount());
+        }
         else if (!before.isEmpty()) {
             sculkprotect$add(before, -before.getCount());
             sculkprotect$add(after, after.getCount());
@@ -77,16 +79,23 @@ abstract class AbstractContainerMenuMixin implements InventoryMenuState {
         if ((Object) this instanceof LecternMenu && player instanceof ServerPlayer serverPlayer) {
             net.sculknet.sculkprotect.hook.LecternContext.remove(serverPlayer.getUUID());
         }
-        if (sculkprotect$position == null || !(player.level() instanceof ServerLevel world) || !Capture.active()) return;
+        if (sculkprotect$position == null || !(player.level() instanceof ServerLevel world) || !Capture.active()) {
+            return;
+        }
         for (Map.Entry<InventoryKey, Integer> entry : sculkprotect$totals.entrySet()) {
             int amount = entry.getValue();
             int max = entry.getKey().item().getMaxStackSize();
             while (amount != 0) {
                 int count = Math.min(Math.abs(amount), max);
                 ItemStack stack = new ItemStack(entry.getKey().item(), count);
-                if (entry.getKey().tag() != null) stack.setTag(entry.getKey().tag().copy());
-                if (amount > 0) ActionEvents.ITEM_INSERT.invoker().record(world, sculkprotect$position, stack, "player", sculkprotect$player);
-                else ActionEvents.ITEM_REMOVE.invoker().record(world, sculkprotect$position, stack, "player", sculkprotect$player);
+                if (entry.getKey().tag() != null) {
+                    stack.setTag(entry.getKey().tag().copy());
+                }
+                if (amount > 0) {
+                    Capture.inventory("item-insert", world, sculkprotect$position, stack, "player", sculkprotect$player);
+                } else {
+                    Capture.inventory("item-remove", world, sculkprotect$position, stack, "player", sculkprotect$player);
+                }
                 amount += amount > 0 ? -count : count;
             }
         }

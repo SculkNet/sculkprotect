@@ -1,4 +1,4 @@
-package net.sculknet.sculkprotect.action;
+package net.sculknet.sculkprotect.api;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -12,7 +12,7 @@ public interface ActionType {
     String identifier();
 
     default ActionRecord createRecord() {
-        return new ActionRecord(identifier());
+        return ActionRecord.builder(identifier()).build();
     }
 
     default boolean rollback(ActionRecord action, MinecraftServer server) {

@@ -41,7 +41,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionRecord;
 import net.sculknet.sculkprotect.api.SearchParams;
 import net.sculknet.sculkprotect.api.SearchResult;
 import org.slf4j.Logger;
@@ -236,14 +236,6 @@ public final class ActionDatabase implements AutoCloseable {
 
     public CompletableFuture<List<ActionRecord>> selectReversal(SearchParams params, boolean restore) {
         return submitRead(tx -> tx.selectReversal(params, restore));
-    }
-
-    public CompletableFuture<List<ActionRecord>> flagReversal(SearchParams params, boolean restore) {
-        return submitWrite(tx -> {
-            List<ActionRecord> actions = tx.selectReversal(params, restore);
-            tx.setRolledBack(actions.stream().map(ActionRecord::id).toList(), !restore);
-            return actions.stream().map(action -> action.withRolledBack(!restore)).toList();
-        });
     }
 
     public CompletableFuture<Void> setRolledBack(Collection<Integer> ids, boolean rolledBack) {

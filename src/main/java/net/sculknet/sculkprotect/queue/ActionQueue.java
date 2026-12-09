@@ -5,7 +5,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.config.SculkProtectConfig;
 import net.sculknet.sculkprotect.database.ActionDatabase;
 import org.slf4j.Logger;
@@ -75,6 +76,9 @@ public final class ActionQueue {
                 if (!batch.isEmpty()) {
                     if (write(batch)) {
                         removeHead(batch.size());
+                        for (ActionRecord action : batch) {
+                            ActionEvents.ACTION_LOGGED.invoker().onActionLogged(action);
+                        }
                     } else {
                         TimeUnit.SECONDS.sleep(1);
                     }

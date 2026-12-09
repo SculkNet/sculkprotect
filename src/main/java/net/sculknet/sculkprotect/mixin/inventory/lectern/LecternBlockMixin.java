@@ -9,7 +9,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.hook.Capture;
 import net.sculknet.sculkprotect.hook.LecternContext;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,7 +30,7 @@ abstract class LecternBlockMixin {
             net.minecraft.world.item.ItemStack book, CallbackInfo ci) {
         if (!(level instanceof ServerLevel world) || !Capture.active()
                 || !(level.getBlockEntity(pos) instanceof LecternBlockEntity)) return;
-        ActionEvents.ITEM_INSERT.invoker().record(world, pos, book.copy(), "player",
+        Capture.inventory("item-insert", world, pos, book.copy(), "player",
                 actor instanceof ServerPlayer player ? player : null);
     }
 }

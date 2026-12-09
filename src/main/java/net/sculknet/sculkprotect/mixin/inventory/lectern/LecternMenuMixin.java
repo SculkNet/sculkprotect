@@ -6,7 +6,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.LecternMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
-import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.hook.Capture;
 import net.sculknet.sculkprotect.hook.LecternContext;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,7 +30,7 @@ abstract class LecternMenuMixin {
     private void sculkprotect$recordBookTake(Player player, int button, CallbackInfoReturnable<Boolean> cir) {
         if (button == 3 && cir.getReturnValue() && !sculkprotect$removedBook.isEmpty() && sculkprotect$lectern != null
                 && player instanceof ServerPlayer serverPlayer && serverPlayer.level() instanceof ServerLevel world && Capture.active()) {
-            ActionEvents.ITEM_REMOVE.invoker().record(world, sculkprotect$lectern.getBlockPos(), sculkprotect$removedBook.copy(), "player", serverPlayer);
+            Capture.inventory("item-remove", world, sculkprotect$lectern.getBlockPos(), sculkprotect$removedBook.copy(), "player", serverPlayer);
         }
         sculkprotect$removedBook = ItemStack.EMPTY;
         sculkprotect$lectern = null;

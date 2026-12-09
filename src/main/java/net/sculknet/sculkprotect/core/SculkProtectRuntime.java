@@ -12,17 +12,13 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.LevelResource;
-import net.sculknet.sculkprotect.SculkProtect;
 import net.sculknet.sculkprotect.action.ActionRegistry;
-import net.sculknet.sculkprotect.api.ActionEvents;
 import net.sculknet.sculkprotect.api.SculkProtectApi;
-import net.sculknet.sculkprotect.api.SculkProtectExtension;
 import net.sculknet.sculkprotect.command.SculkProtectCommands;
 import net.sculknet.sculkprotect.command.QueryParser;
 import net.sculknet.sculkprotect.api.SearchParams;
@@ -38,11 +34,14 @@ import org.slf4j.Logger;
 
 public final class SculkProtectRuntime {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static volatile SculkProtectApi publicApi;
     private final SculkProtectConfig config;
     private final ActionRegistry actions = new ActionRegistry();
+    private final ExtensionManagerImpl extensions = new ExtensionManagerImpl();
     private final SculkProtectApi api;
     private final SculkProtectCommands commands;
     private final SculkProtectNetwork network;
+    private final ReversalService reversals;
     private volatile ActionQueue queue;
     private volatile ActionDatabase database;
     private volatile MinecraftServer server;
@@ -50,8 +49,9 @@ public final class SculkProtectRuntime {
 
     public SculkProtectRuntime(SculkProtectConfig config) {
         this.config = config;
-        api = new SculkProtectApi(this);
+        api = new SculkProtectApiImpl(this, extensions);
         Messages messages = new Messages(config);
+        reversals = new ReversalService(this, messages);
         QueryParser queries = new QueryParser(this, messages);
         PreviewService previews = new PreviewService(actions, messages);
         commands = new SculkProtectCommands(this, messages, queries, previews);
@@ -66,21 +66,23 @@ public final class SculkProtectRuntime {
     }
 
     public void registerLifecycle() {
-        SculkProtect.setApi(api);
-        for (SculkProtectExtension extension : FabricLoader.getInstance().getEntrypoints("sculkprotect", SculkProtectExtension.class)) {
-            api.registerExtension(extension);
-        }
+        // Extension entrypoints can read the API while Fabric creates them.
+        publicApi = api;
+        extensions.discover();
+        config.writeExtensionDefaults(extensions.configSpecs());
         commands.register();
         Capture.register(this::queue);
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, entity) -> {
             if (world instanceof ServerLevel level && player instanceof ServerPlayer serverPlayer && Capture.active()) {
-                ActionEvents.BLOCK_BREAK.invoker().record(level, pos, state, entity, serverPlayer);
+                Capture.block("block-break", level, pos, state, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                        Capture.snapshot(entity), "player", Capture.profile(serverPlayer));
             }
         });
         ServerLifecycleEvents.SERVER_STARTING.register(this::start);
         ServerLifecycleEvents.SERVER_STARTED.register(this::updateSaveGate);
         ServerTickEvents.END_SERVER_TICK.register(this::updateSaveGate);
-        ServerLifecycleEvents.SERVER_STOPPING.register(this::updateSaveGate);
+        ServerTickEvents.END_SERVER_TICK.register(ignored -> reversals.tick());
+        ServerLifecycleEvents.SERVER_STOPPING.register(this::stopping);
         ServerLifecycleEvents.SERVER_STOPPED.register(this::stop);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, current) -> {
             ActionDatabase active = database;
@@ -102,12 +104,20 @@ public final class SculkProtectRuntime {
     }
 
     private void start(MinecraftServer server) {
+        ActionDatabase active = openDatabase(server);
+        actions.open(active);
+        reversals.open();
+        extensions.databaseOpened(api);
+        network.register();
+        prepareDatabase(active);
+    }
+
+    private ActionDatabase openDatabase(MinecraftServer server) {
         this.server = server;
         saveAllowed = false;
-
         SculkProtectConfig.Database settings = config.values().database();
         Path directory = settings.location() == null ? server.getWorldPath(LevelResource.ROOT) : settings.location();
-        ActionDatabase active = new ActionDatabase(api.extensions().selectDataSource(directory), directory, () -> saveAllowed,
+        ActionDatabase active = new ActionDatabase(extensions.selectDataSource(directory), directory, () -> saveAllowed,
                 () -> config.values().database().logSQL(), actions::contains);
         try {
             active.open(settings.updateSchema());
@@ -116,12 +126,13 @@ public final class SculkProtectRuntime {
             throw new IllegalStateException("Could not open the SculkProtect database at " + directory, error);
         }
         database = active;
-        ActionQueue actionQueue = new ActionQueue(config, active);
-        queue = actionQueue;
+        queue = new ActionQueue(config, active);
         LOGGER.info("SculkProtect database tables are ready");
+        return active;
+    }
 
-        actions.open(active);
-        network.register();
+    private void prepareDatabase(ActionDatabase active) {
+        ActionQueue actionQueue = queue;
         Set<ResourceLocation> objects = new LinkedHashSet<>(BuiltInRegistries.BLOCK.keySet());
         objects.addAll(BuiltInRegistries.ITEM.keySet());
         objects.addAll(BuiltInRegistries.ENTITY_TYPE.keySet());
@@ -149,6 +160,12 @@ public final class SculkProtectRuntime {
         saveAllowed = overworld != null && !overworld.noSave();
     }
 
+    // Reversals close before the world save, so that no world change follows it.
+    private void stopping(MinecraftServer server) {
+        updateSaveGate(server);
+        reversals.close();
+    }
+
     private void stop(MinecraftServer server) {
         network.unregister();
         commands.clear();
@@ -161,13 +178,24 @@ public final class SculkProtectRuntime {
                 actionQueue.stopWithoutDrain();
             }
         }
+        updateSaveGate(server);
+        reversals.finishStop();
         ActionDatabase active = database;
         database = null;
         actions.close();
-        this.server = null;
         if (active != null) {
-            active.close();
+            try {
+                active.close();
+            } finally {
+                extensions.databaseClosed();
+            }
         }
+        this.server = null;
+    }
+
+    /** The API instance for {@link net.sculknet.sculkprotect.SculkProtect#getApi()}, or null before initialization. */
+    public static SculkProtectApi publicApi() {
+        return publicApi;
     }
 
     public SculkProtectConfig config() {
@@ -188,5 +216,13 @@ public final class SculkProtectRuntime {
 
     public MinecraftServer server() {
         return server;
+    }
+
+    public ReversalService reversals() {
+        return reversals;
+    }
+
+    boolean saveAllowed() {
+        return saveAllowed;
     }
 }

@@ -17,30 +17,6 @@ public record SearchParams(
         Set<Filter<UUID>> sourcePlayerIds,
         Set<Filter<ResourceLocation>> worlds
 ) {
-    public String specificityError(int maxRange) {
-        if (bounds == null) {
-            return "error.sculkprotect.unspecific.range";
-        }
-        if (!isGlobal(bounds)) {
-            long span = Math.max((long) bounds.maxX() - bounds.minX() + 1,
-                    Math.max((long) bounds.maxY() - bounds.minY() + 1,
-                            (long) bounds.maxZ() - bounds.minZ() + 1));
-            if ((span + 1) / 2 > maxRange) {
-                return "error.sculkprotect.unspecific.range_to_big";
-            }
-        }
-        if ((sourceNames == null || sourceNames.isEmpty())
-                && (sourcePlayerIds == null || sourcePlayerIds.isEmpty()) && before == null && after == null) {
-            return "error.sculkprotect.unspecific.source_or_time";
-        }
-        return null;
-    }
-
-    private static boolean isGlobal(BoundingBox box) {
-        return box.minX() == -Integer.MAX_VALUE && box.minY() == -Integer.MAX_VALUE
-                && box.minZ() == -Integer.MAX_VALUE && box.maxX() == Integer.MAX_VALUE
-                && box.maxY() == Integer.MAX_VALUE && box.maxZ() == Integer.MAX_VALUE;
-    }
     public SearchParams {
         bounds = copyBounds(bounds);
         actions = copyFilters(actions);

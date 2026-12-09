@@ -6,7 +6,6 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.sculknet.sculkprotect.api.ActionEvents;
 
 public final class InventoryHooks {
     private InventoryHooks() { }
@@ -36,9 +35,9 @@ public final class InventoryHooks {
             int count = (int) Math.min(remaining, max);
             ItemStack stack = prototype.copyWithCount(count);
             if (insert) {
-                ActionEvents.ITEM_INSERT.invoker().record(world, immutablePos, stack, source, actor);
+                Capture.inventory("item-insert", world, immutablePos, stack, source, actor);
             } else {
-                ActionEvents.ITEM_REMOVE.invoker().record(world, immutablePos, stack, source, actor);
+                Capture.inventory("item-remove", world, immutablePos, stack, source, actor);
             }
             remaining -= count;
         }

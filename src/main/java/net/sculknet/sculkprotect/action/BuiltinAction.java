@@ -1,5 +1,8 @@
 package net.sculknet.sculkprotect.action;
 
+import net.sculknet.sculkprotect.api.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionType;
+
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import java.util.UUID;

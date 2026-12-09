@@ -24,7 +24,7 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.BlockPos;
-import net.sculknet.sculkprotect.action.ActionRecord;
+import net.sculknet.sculkprotect.api.ActionRecord;
 import net.sculknet.sculkprotect.config.SculkProtectConfig;
 
 public final class Messages {
