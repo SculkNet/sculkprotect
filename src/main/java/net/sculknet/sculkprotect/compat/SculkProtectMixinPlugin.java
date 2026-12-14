@@ -2,7 +2,7 @@ package net.sculknet.sculkprotect.compat;
 
 import java.util.List;
 import java.util.Set;
-//? if fabric && =1.20.1 {
+//? if fabric {
 import net.fabricmc.loader.api.FabricLoader;
 //?}
 import org.objectweb.asm.tree.ClassNode;
@@ -12,6 +12,21 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
     private static final String SOPHISTICATED_STORAGE_PREFIX =
             "net.sculknet.sculkprotect.mixin.compat.sophisticatedstorage.";
+
+    private static final String SUPPLEMENTARIES_PREFIX =
+            "net.sculknet.sculkprotect.mixin.compat.supplementaries.";
+    private static final String MOONLIGHT_PREFIX =
+            "net.sculknet.sculkprotect.mixin.compat.moonlight.";
+
+    private static boolean isModLoaded(String modId) {
+//? if fabric {
+        return FabricLoader.getInstance().isModLoaded(modId);
+//?} else {
+/*
+        return net.neoforged.fml.loading.LoadingModList.get().getModFileById(modId) != null;
+*/
+//?}
+    }
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -26,12 +41,18 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.startsWith(SOPHISTICATED_STORAGE_PREFIX)) {
 //? if fabric && =1.20.1 {
-            return FabricLoader.getInstance().isModLoaded("sophisticatedstorage");
+            return isModLoaded("sophisticatedstorage");
 //?} else {
 /*
             return false;
 */
 //?}
+        }
+        if (mixinClassName.startsWith(SUPPLEMENTARIES_PREFIX)) {
+            return isModLoaded("supplementaries");
+        }
+        if (mixinClassName.startsWith(MOONLIGHT_PREFIX)) {
+            return isModLoaded("moonlight");
         }
         return true;
     }
@@ -47,7 +68,7 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
         mixins.add("entities.SnowGolemMixin");
 //?}
 //? if fabric && =1.20.1 {
-        if (FabricLoader.getInstance().isModLoaded("sophisticatedstorage")) {
+        if (isModLoaded("sophisticatedstorage")) {
             mixins.addAll(List.of(
                     "compat.sophisticatedstorage.ControllerBlockEntityMixin",
                     "compat.sophisticatedstorage.LimitedBarrelBlockEntityMixin",
@@ -61,6 +82,16 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
         mixins.add("fluids.AbstractCauldronBlockMixin");
 */
 //?}
+        if (isModLoaded("supplementaries")) {
+            mixins.addAll(List.of(
+                    "compat.supplementaries.ServerBoundSetTextHolderPacketMixin",
+                    "compat.supplementaries.TextHolderMixin",
+                    "compat.supplementaries.BlackboardBlockTileMixin",
+                    "compat.supplementaries.ServerBoundSetSpeakerBlockPacketMixin"));
+        }
+        if (isModLoaded("moonlight")) {
+            mixins.add("compat.moonlight.ItemDisplayTileMixin");
+        }
         return mixins;
     }
 

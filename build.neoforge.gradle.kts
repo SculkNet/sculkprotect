@@ -14,7 +14,12 @@ group = property("mod.group").toString()
 base.archivesName = property("mod.id").toString()
 tasks.withType<AbstractArchiveTask>().configureEach { archiveVersion.set(archiveVersionValue) }
 
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven("https://api.modrinth.com/maven") {
+        content { includeGroup("maven.modrinth") }
+    }
+}
 
 neoForge {
     version = property("deps.neoforge_version").toString()
@@ -23,6 +28,8 @@ neoForge {
 }
 
 dependencies {
+    compileOnly("maven.modrinth:supplementaries:VhF1pW23")
+    compileOnly("maven.modrinth:moonlight:RPo9xKin")
     listOf(
         "com.moandjiezana.toml:toml4j:0.7.2",
         "org.xerial:sqlite-jdbc:3.50.3.0",
