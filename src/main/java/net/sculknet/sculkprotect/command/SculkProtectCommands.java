@@ -300,7 +300,9 @@ public final class SculkProtectCommands {
 
     public void chatResults(CommandSourceStack source, SearchResult result, BlockPos position) {
         source.sendSuccess(() -> messages.searchHeader(source, position), false);
-        for (ActionRecord action : result.actions()) {
+        List<ActionRecord> actions = result.actions();
+        for (int index = actions.size() - 1; index >= 0; index--) {
+            ActionRecord action = actions.get(index);
             ItemStack stack = ItemStack.EMPTY;
             if (action.identifier().startsWith("item-")) {
                 stack = SerializationHelper.loadItemStack(action.extraData(), source.registryAccess());

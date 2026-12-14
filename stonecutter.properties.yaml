@@ -2,7 +2,7 @@ mod:
   id: sculkprotect
   name: SculkProtect
   group: net.sculknet
-  version: 0.1.0
+  version: 0.2.0
   description: Records world events for server administration.
   authors: SculkNet
   license: RSL-1.0

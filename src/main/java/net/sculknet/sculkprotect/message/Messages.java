@@ -109,7 +109,7 @@ public final class Messages {
                 .withStyle(style("secondary").withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                         Component.literal(record.world() == null ? "" : world + "\n").append(text(viewer, "text.sculkprotect.action_message.location.hover"))))
                         .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                                "/sp tp " + world + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ())));
+                                "/sculkprotect tp " + world + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ())));
         MutableComponent line = text(viewer, "text.sculkprotect.action_message", time, source, verb, object, location);
         return line.withStyle(style("light").withStrikethrough(record.rolledBack()));
     }
@@ -191,7 +191,7 @@ public final class Messages {
         if (targetPage > 0) {
             arrow.withStyle(style("primaryVariant").withHoverEvent(new HoverEvent(
                     HoverEvent.Action.SHOW_TEXT, text(source, key + ".hover"))).withClickEvent(new ClickEvent(
-                    ClickEvent.Action.RUN_COMMAND, "/sp pg " + targetPage)));
+                    ClickEvent.Action.RUN_COMMAND, "/sculkprotect page " + targetPage)));
         }
         return arrow;
     }
