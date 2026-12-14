@@ -7,7 +7,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.sculknet.sculkprotect.hook.Capture;
-import net.sculknet.sculkprotect.hook.InventoryPosition;
+import net.sculknet.sculkprotect.hook.InventoryHooks;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,13 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ContainersMixin {
     @Inject(method = "dropContents", at = @At("HEAD"))
     private static void sculkprotect$recordContentsBroken(Level level, BlockPos pos, Container container, CallbackInfo ci) {
-        if (!(level instanceof ServerLevel world) || !(container instanceof InventoryPosition located) || !Capture.active()) {
+        BlockPos target = InventoryHooks.position(container);
+        if (!(level instanceof ServerLevel world) || target == null || !Capture.active()) {
             return;
         }
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack stack = container.getItem(i);
             if (!stack.isEmpty()) {
-                Capture.inventory("item-remove", world, located.sculkprotect$position(), stack.copy(), "broke", null);
+                Capture.inventory("item-remove", world, target, stack.copy(), "broke", null);
             }
         }
     }

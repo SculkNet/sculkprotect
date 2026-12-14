@@ -6,6 +6,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 public final class InventoryHooks {
     private InventoryHooks() { }
@@ -16,7 +17,14 @@ public final class InventoryHooks {
             int firstSize = ((CompoundContainerState) compound).sculkprotect$container(0).getContainerSize();
             container = ((CompoundContainerState) compound).sculkprotect$container(slot.getContainerSlot() >= firstSize ? 1 : 0);
         }
-        return container instanceof InventoryPosition located ? located.sculkprotect$position() : null;
+        return position(container);
+    }
+
+    public static BlockPos position(Container container) {
+        if (container instanceof InventoryPosition located) {
+            return located.sculkprotect$position();
+        }
+        return container instanceof BlockEntity blockEntity ? blockEntity.getBlockPos() : null;
     }
 
     public static boolean isTracked(Slot slot) {
