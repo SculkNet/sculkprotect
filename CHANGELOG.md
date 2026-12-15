@@ -1,4 +1,4 @@
-## 0.2.0
+## 0.3.0
 
 - Reversed chat log output order so older entries appear at the top and the most recent entry appears at the bottom above the page footer
 - Changed clickable teleport and page commands in chat output from `/sp` to `/sculkprotect` to avoid command conflicts with other mods

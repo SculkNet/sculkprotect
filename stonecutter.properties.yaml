@@ -2,7 +2,7 @@ mod:
   id: sculkprotect
   name: SculkProtect
   group: net.sculknet
-  version: 0.2.0
+  version: 0.3.0
   description: Records world events for server administration.
   authors: SculkNet
   license: RSL-1.0
@@ -11,9 +11,9 @@ mod:
   issues: https://github.com/SculkNet/sculkprotect/issues
   sources: https://github.com/SculkNet/sculkprotect
 publish:
-  release_type: alpha
-  modrinth: ""
-  curseforge: ""
+  release_type: beta
+  modrinth: "83a9PbwG"
+  curseforge: "1875900"
 loomx.loom_version: "1.14.10"
 "1.20.1":
   deps.resource_pack_format: 15
