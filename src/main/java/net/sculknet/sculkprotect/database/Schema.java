@@ -4,7 +4,9 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import org.slf4j.Logger;
 
 final class Schema {
@@ -62,33 +64,64 @@ final class Schema {
                 reference("object_id", OBJECTS), reference("old_object_id", OBJECTS),
                 reference("source", "sources"), reference("player_id", "players")));
         if (fresh) {
-            createActionIndexes(connection);
+            createActionIndexes(connection, sqlite, null);
         } else if (updateSchema) {
             try {
-                index(connection, "actions_time", "time");
+                createActionIndexes(connection, sqlite, null);
             } catch (SQLException error) {
-                logger.warn("Could not create the actions_time index", error);
+                logger.warn("Could not create all actions indexes", error);
             }
         }
     }
 
-    private static void createActionIndexes(Connection connection) throws SQLException {
-        index(connection, "actions_id", "id");
-        index(connection, "actions_by_location", "x, y, z, world_id");
-        for (String column : new String[]{"action_id", "object_id", "old_object_id", "source", "player_id"}) {
-            index(connection, "actions_" + column, column);
+    private static void createActionIndexes(Connection connection, boolean sqlite, Logger logger) throws SQLException {
+        Map<String, String> indexes = new LinkedHashMap<>();
+        if (!sqlite) {
+            indexes.put("actions_id", "id");
         }
-        index(connection, "actions_time", "time");
+        indexes.put("actions_by_location", "x, y, z, world_id");
+        indexes.put("actions_action_id", "action_id");
+        indexes.put("actions_object_id", "object_id");
+        indexes.put("actions_old_object_id", "old_object_id");
+        indexes.put("actions_source", "source");
+        indexes.put("actions_player_id", "player_id");
+        indexes.put("actions_time", "time");
+        int step = 0;
+        for (Map.Entry<String, String> definition : indexes.entrySet()) {
+            step++;
+            String name = definition.getKey();
+            long stepStart = logger == null ? 0L : System.nanoTime();
+            index(connection, name, definition.getValue());
+            if (logger != null) {
+                logger.info("Rebuilt index {} ({}/{}) in {}s", name, step, indexes.size(), elapsedSeconds(stepStart));
+            }
+        }
+    }
+
+    private static long elapsedSeconds(long startNanos) {
+        return Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000_000L);
     }
 
     private static void migrateTextTimestamps(Connection connection, String primaryKey, String uuid, Logger logger)
             throws SQLException {
-        logger.info("Converting legacy text timestamps to integer timestamps");
+        long startNanos = System.nanoTime();
+        long actionCount;
+        try (Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM actions")) {
+            rows.next();
+            actionCount = rows.getLong(1);
+        }
+        logger.info("Converting legacy text timestamps to integer timestamps ({} actions)", actionCount);
         boolean previousAutoCommit = connection.getAutoCommit();
-        execute(connection, "PRAGMA foreign_keys = OFF");
         try {
+            execute(connection, "PRAGMA foreign_keys = OFF");
+            execute(connection, "PRAGMA cache_size = -65536");
+            execute(connection, "PRAGMA temp_store = MEMORY");
+            execute(connection, "PRAGMA synchronous = NORMAL");
             connection.setAutoCommit(false);
             try {
+                execute(connection, "DROP TABLE IF EXISTS players_new");
+                execute(connection, "DROP TABLE IF EXISTS actions_new");
                 if (tableExists(connection, "players")) {
                     table(connection, "players_new", primaryKey, """
                             player_id %s NOT NULL UNIQUE,
@@ -102,6 +135,7 @@ final class Schema {
                             """.formatted(toEpochMillisSql("first_join"), toEpochMillisSql("last_join")));
                     execute(connection, "DROP TABLE players");
                     execute(connection, "ALTER TABLE players_new RENAME TO players");
+                    logger.info("Converted players table");
                 }
                 table(connection, "actions_new", primaryKey, """
                         action_id INTEGER NOT NULL,
@@ -131,9 +165,7 @@ final class Schema {
                         """.formatted(toEpochMillisSql("time")));
                 execute(connection, "DROP TABLE actions");
                 execute(connection, "ALTER TABLE actions_new RENAME TO actions");
-                createActionIndexes(connection);
                 connection.commit();
-                logger.info("Converted legacy text timestamps to integer timestamps");
             } catch (SQLException error) {
                 try {
                     connection.rollback();
@@ -142,9 +174,15 @@ final class Schema {
                 }
                 throw error;
             }
+            logger.info("Converted {} actions in {}s; rebuilding indexes", actionCount, elapsedSeconds(startNanos));
+            connection.setAutoCommit(previousAutoCommit);
+            createActionIndexes(connection, true, logger);
+            logger.info("Converted legacy text timestamps to integer timestamps in {}s", elapsedSeconds(startNanos));
         } finally {
             connection.setAutoCommit(previousAutoCommit);
             execute(connection, "PRAGMA foreign_keys = ON");
+            execute(connection, "PRAGMA cache_size = -2000");
+            execute(connection, "PRAGMA temp_store = DEFAULT");
         }
     }
 
