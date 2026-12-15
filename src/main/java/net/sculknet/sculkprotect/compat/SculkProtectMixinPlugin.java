@@ -17,6 +17,8 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
             "net.sculknet.sculkprotect.mixin.compat.supplementaries.";
     private static final String MOONLIGHT_PREFIX =
             "net.sculknet.sculkprotect.mixin.compat.moonlight.";
+    private static final String BETTEREND_PREFIX =
+            "net.sculknet.sculkprotect.mixin.compat.betterend.";
 
     private static boolean isModLoaded(String modId) {
 //? if fabric {
@@ -54,6 +56,15 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.startsWith(MOONLIGHT_PREFIX)) {
             return isModLoaded("moonlight");
         }
+        if (mixinClassName.startsWith(BETTEREND_PREFIX)) {
+//? if fabric {
+            return isModLoaded("betterend");
+//?} else {
+/*
+            return false;
+*/
+//?}
+        }
         return true;
     }
 
@@ -66,6 +77,9 @@ public final class SculkProtectMixinPlugin implements IMixinConfigPlugin {
         var mixins = new java.util.ArrayList<String>();
 //? if fabric {
         mixins.add("entities.SnowGolemMixin");
+        if (isModLoaded("betterend")) {
+            mixins.add("compat.betterend.PedestalBlockMixin");
+        }
 //?}
 //? if fabric && =1.20.1 {
         if (isModLoaded("sophisticatedstorage")) {

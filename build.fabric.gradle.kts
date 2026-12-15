@@ -43,9 +43,14 @@ dependencies {
         modCompileOnly("maven.modrinth:sophisticated-storage-unofficial-fabric-port:1.20.1-1.3.5.11.142")
         modCompileOnly("maven.modrinth:supplementaries:EyaXbzzW")
         modCompileOnly("maven.modrinth:moonlight:AHGZEddk")
+        modCompileOnly("maven.modrinth:betterend:7QwyTILr")
+        modCompileOnly("maven.modrinth:bclib:TPC86Pyz")
     } else if (stonecutter.eval(minecraftVersion, "=1.21.1")) {
         modCompileOnly("maven.modrinth:supplementaries:W65LrELj")
         modCompileOnly("maven.modrinth:moonlight:cwmQ3Bnj")
+        modCompileOnly("maven.modrinth:betterend:4qhBEg6J")
+        modCompileOnly("maven.modrinth:bclib:TxWM7AW8")
+        modCompileOnly("maven.modrinth:worldweaver:mPmeykPR")
     }
 }
 loom { fabricModJsonPath = rootProject.file("src/main/resources/fabric.mod.json") }
